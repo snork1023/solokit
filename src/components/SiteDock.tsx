@@ -444,8 +444,10 @@ export default function SiteDock({ guides }: SiteDockProps): ReactElement {
     <header className={`site-header${isScrolled ? " is-scrolled" : ""}`}>
       <div className="header-inner">
         <Link aria-label="SoloKit home" className="wordmark" to="/">
-          <img alt="" aria-hidden="true" className="wordmark-logo" src="/logo.svg" />
-          <span>SoloKit</span>
+          <span className="wordmark-content">
+            <img alt="" aria-hidden="true" className="wordmark-logo" src="/logo.svg" />
+            <span>SoloKit</span>
+          </span>
         </Link>
 
         <nav
