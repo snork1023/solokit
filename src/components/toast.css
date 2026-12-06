@@ -1,0 +1,199 @@
+.toast-region {
+  position: fixed;
+  z-index: 1000;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  width: min(380px, calc(100vw - 32px));
+  display: grid;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.toast {
+  position: relative;
+  width: 100%;
+  min-height: 82px;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 30px;
+  align-items: start;
+  gap: 11px;
+  padding: 14px 13px 20px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 55%),
+    0 4px 0 color-mix(in srgb, var(--border-strong) 82%, #71717a),
+    0 18px 36px rgb(24 24 27 / 18%);
+  opacity: 0;
+  pointer-events: auto;
+  transform: translateY(28px) scale(0.96);
+  transition:
+    opacity 200ms ease,
+    transform 240ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+:root[data-theme="dark"] .toast {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 6%),
+    0 4px 0 color-mix(in srgb, var(--border-strong) 78%, #18181b),
+    0 18px 36px rgb(0 0 0 / 34%);
+}
+
+.toast--visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.toast--error {
+  border-color: color-mix(in srgb, #ef4444 38%, var(--border));
+  background: color-mix(in srgb, #ef4444 4%, var(--surface-raised));
+}
+
+:root[data-theme="dark"] .toast--error {
+  border-color: color-mix(in srgb, #ef4444 45%, var(--border));
+  background: color-mix(in srgb, #7f1d1d 16%, var(--surface-raised));
+}
+
+.toast--exiting {
+  opacity: 0;
+  transform: translateY(28px) scale(0.94);
+}
+
+.toast-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.toast--error .toast-icon {
+  border-color: color-mix(in srgb, #ef4444 28%, var(--border));
+  background: color-mix(in srgb, #ef4444 10%, var(--surface));
+  color: #b91c1c;
+}
+
+:root[data-theme="dark"] .toast--error .toast-icon {
+  color: #fca5a5;
+}
+
+.toast--error .toast-copy strong {
+  color: #b91c1c;
+}
+
+.toast--error .toast-copy p {
+  color: #7f1d1d;
+}
+
+:root[data-theme="dark"] .toast--error .toast-copy strong {
+  color: #fca5a5;
+}
+
+:root[data-theme="dark"] .toast--error .toast-copy p {
+  color: #fecaca;
+}
+
+.toast--info .toast-icon {
+  border-color: color-mix(in srgb, #3b82f6 28%, var(--border));
+  background: color-mix(in srgb, #3b82f6 10%, var(--surface));
+  color: #1d4ed8;
+}
+
+:root[data-theme="dark"] .toast--info .toast-icon {
+  color: #93c5fd;
+}
+
+.toast-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  padding-top: 1px;
+}
+
+.toast-copy strong {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.toast-copy p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.toast-dismiss {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.toast-dismiss:hover {
+  border-color: var(--border);
+  background: var(--surface-muted);
+  color: var(--text);
+}
+
+.toast-dismiss:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.toast-progress {
+  position: absolute;
+  right: 7px;
+  bottom: 6px;
+  left: 7px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-muted);
+}
+
+.toast-progress > span {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+
+.toast--error .toast-progress > span {
+  background: #ef4444;
+}
+
+.toast--info .toast-progress > span {
+  background: #3b82f6;
+}
+
+.toast--visible .toast-progress > span {
+  animation: toast-progress-fill var(--toast-duration) linear forwards;
+}
+
+@keyframes toast-progress-fill {
+  to {
+    transform: scaleX(1);
+  }
+}
