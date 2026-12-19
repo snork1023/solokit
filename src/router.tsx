@@ -16,11 +16,16 @@ import {
 } from "react-router-dom";
 import AccountLoadingSkeleton from "./components/AccountLoadingSkeleton";
 import PrimaryCTA from "./components/PrimaryCTA";
-import SiteDock, { type SearchGuide } from "./components/SiteDock";
+import SiteDock from "./components/SiteDock";
 import ToastHost from "./components/ToastHost";
 
 const AccountPage = lazy(() =>
   import("./pages/AccountPages").then(({ AccountPage: page }) => ({
+    default: page,
+  })),
+);
+const ResetPasswordPage = lazy(() =>
+  import("./pages/AccountPages").then(({ ResetPasswordPage: page }) => ({
     default: page,
   })),
 );
@@ -35,7 +40,14 @@ const SettingsPage = lazy(() =>
   })),
 );
 
-const guideCategories: (SearchGuide & { number: string })[] = [
+type GuideCategory = {
+  slug: string;
+  title: string;
+  description: string;
+  number: string;
+};
+
+const guideCategories: GuideCategory[] = [
   {
     slug: "anti-slop-and-aesthetics",
     title: "Anti-slop and aesthetics",
@@ -121,6 +133,115 @@ const guideCategories: (SearchGuide & { number: string })[] = [
     number: "14",
   },
 ];
+
+const guideTopics: Record<string, string[]> = {
+  "anti-slop-and-aesthetics": [
+    "Anatomy of AI slop",
+    "Cognitive overload",
+    "The human touch checklist",
+    "Generic to polished",
+  ],
+  "ai-models-tokening-and-caching": [
+    "AI coding explained",
+    "Token economics",
+    "Context windows",
+    "AI hallucinations",
+    "Prompt caching strategies",
+    "Diff-based editing workflows",
+  ],
+  "markdown-context-and-rules": [
+    "The 4-file project blueprint",
+    "File maps (IOF)",
+    "Enforcing rules via markdown",
+    "Using tasks.md and plan.md",
+  ],
+  "brand-kits-and-design-tokens": [
+    "15-minute brand kit integration",
+    "Semantic color tokens",
+    "The 60-30-10 color ratio",
+    "Automated asset pipelines",
+  ],
+  "ui-mechanics": [
+    "Optical alignment",
+    "Concentric border radii",
+    "Elevation and depth",
+    "Tabular figures",
+    "Dark vs. light luminance",
+  ],
+  "ux-and-spatial-layout": [
+    "Fluid breakpoints",
+    "Triangular eye-tracking",
+    "Safe-triangle hover menus",
+    "Thumb-zone ergonomics",
+    "Optimistic UI and skeleton loaders",
+    "Progressive disclosure and empty states",
+  ],
+  components: [
+    "Top navbars",
+    "Command palettes",
+    "Multi-step forms",
+    "Hero sections",
+    "Dense data tables and toast notifications",
+  ],
+  security: [
+    "Server-side validation",
+    "Environment secret management",
+    "API protection and payload sanitization",
+    "Supabase RLS traps",
+    "Prompt injection and webhook verification",
+    "The pre-launch security audit",
+  ],
+  deploying: [
+    "Git survival guide",
+    "Package manager hygiene",
+    "Environment variable syncing",
+    "Zero-config hosting and migrations",
+    "Custom domains and SSL",
+    "Production databases and auth",
+    "Post-launch monitoring and cost caps",
+  ],
+  "cold-scaling-and-google-seo": [
+    "Eliminating lorem ipsum",
+    "The indexing trap",
+    "No text fluff",
+    "Subdomain architecture",
+    "Sitemaps and OpenGraph",
+    "Programmatic SEO",
+  ],
+  "accessibility-and-inclusive-design": [
+    "Keyboard navigation",
+    "Focus rings and ARIA",
+    "Color contrast",
+    "Accessible modals",
+    "The pre-launch accessibility audit",
+  ],
+  "state-management-and-data-fetching": [
+    "Client vs. server state",
+    "Optimistic updates",
+    "Secure browser storage",
+    "Preventing waterfall requests",
+  ],
+  "error-handling-logging-and-debugging": [
+    "Stack traces and error boundaries",
+    "Sentry monitoring",
+    "Systematic debugging prompts",
+    "Cleaning up code",
+    "Async failures and network timeouts",
+  ],
+  "monetization-billing-and-webhooks": [
+    "Payment checkouts",
+    "Webhook idempotency",
+    "Server-side entitlement gating",
+    "Subscription lifecycle",
+  ],
+};
+
+function topicSlug(topic: string): string {
+  return topic
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
 
 const freeComponents = [
   ["Responsive navbar", "A small-screen-ready header with clear actions and keyboard access."],
@@ -214,7 +335,7 @@ function SiteFooter(): ReactElement {
 function SiteLayout({ children }: { children: ReactElement }): ReactElement {
   return (
     <>
-      <SiteDock guides={guideCategories} />
+      <SiteDock />
       {children}
       <SiteFooter />
       <ToastHost />
@@ -455,33 +576,64 @@ function HomePage(): ReactElement {
 function DocsPage(): ReactElement {
   return (
     <main className="page-width docs-page">
-      <div className="docs-page-intro">
-        <p className="eyebrow">The SoloKit field guide</p>
-        <h1>Build with a clearer picture.</h1>
-        <p>
-          Straightforward guides for the decisions that make software easier
-          to use, safer to run, and better to maintain.
-        </p>
-      </div>
-      <div className="docs-toolbar">
-        <span>14 guide categories</span>
-        <span>Start anywhere. Learn as you go.</span>
-      </div>
-      <div className="category-grid">
-        {guideCategories.map((guide) => (
-          <Link
-            className="category-card"
-            key={guide.slug}
-            to={`/docs/${guide.slug}/overview`}
-          >
-            <span className="category-number">{guide.number}</span>
-            <h2>{guide.title}</h2>
-            <p>{guide.description}</p>
-            <span aria-hidden="true" className="category-arrow">
-              ↗
-            </span>
-          </Link>
-        ))}
+      <div className="docs-index-layout">
+        <aside className="docs-sidebar" aria-label="Documentation navigation">
+          <p className="docs-sidebar-label">14 guide categories</p>
+          <nav>
+            {guideCategories.map((guide) => (
+              <div className="docs-sidebar-group" key={guide.slug}>
+                <Link
+                  className="docs-sidebar-category"
+                  to={`/docs/${guide.slug}/overview`}
+                >
+                  <span>{guide.number}</span>
+                  {guide.title}
+                </Link>
+                <div className="docs-sidebar-subdocuments">
+                  {(guideTopics[guide.slug] || []).map((topic) => (
+                    <Link
+                      className="docs-sidebar-topic"
+                      key={topic}
+                      to={`/docs/${guide.slug}/${topicSlug(topic)}`}
+                    >
+                      {topic}
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
+        </aside>
+        <div className="docs-index-content">
+          <div className="docs-page-intro">
+            <p className="eyebrow">The SoloKit field guide</p>
+            <h1>Build with a clearer picture.</h1>
+            <p>
+              Straightforward guides for the decisions that make software easier
+              to use, safer to run, and better to maintain.
+            </p>
+          </div>
+          <div className="docs-toolbar">
+            <span>14 guide categories</span>
+            <span>Start anywhere. Learn as you go.</span>
+          </div>
+          <div className="category-grid">
+            {guideCategories.map((guide) => (
+              <Link
+                className="category-card"
+                key={guide.slug}
+                to={`/docs/${guide.slug}/overview`}
+              >
+                <span className="category-number">{guide.number}</span>
+                <h2>{guide.title}</h2>
+                <p>{guide.description}</p>
+                <span aria-hidden="true" className="category-arrow">
+                  ↗
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
       </div>
     </main>
   );
@@ -697,36 +849,121 @@ function GuidePage(): ReactElement {
 
   if (!guide) return <NotFoundPage />;
 
+  const topics = guideTopics[guide.slug] || [];
+  const currentTopic =
+    section && section !== "overview"
+      ? topics.find((topic) => topicSlug(topic) === section)
+      : undefined;
+
   return (
     <main className="page-width guide-page">
       <nav aria-label="Breadcrumb" className="breadcrumbs">
         <Link to="/docs">Documentation</Link>
         <span aria-hidden="true">/</span>
-        <span>{guide.title}</span>
+        {currentTopic ? (
+          <>
+            <Link to={`/docs/${guide.slug}/overview`}>{guide.title}</Link>
+            <span aria-hidden="true">/</span>
+            <span>{currentTopic}</span>
+          </>
+        ) : (
+          <span>{guide.title}</span>
+        )}
       </nav>
-      <article className="guide-article">
-        <p className="eyebrow">Guide {guide.number} / Foundations</p>
-        <h1>{guide.title}</h1>
-        <p className="guide-lead">{guide.description}</p>
-        <div className="guide-note">
-          <span className="guide-note-mark" aria-hidden="true">
-            i
-          </span>
-          <div>
-            <h2>A practical starting point</h2>
-            <p>
-              This guide is being prepared. In the meantime, explore the
-              documentation index for related topics and practical foundations.
-            </p>
-            <Link className="subtle-link" to="/docs">
-              Back to all guides <span aria-hidden="true">→</span>
-            </Link>
-          </div>
-        </div>
-        <p className="guide-section-label">
-          Current section: <span>{section || "overview"}</span>
-        </p>
-      </article>
+      <div className="guide-layout">
+        <aside className="docs-sidebar guide-sidebar" aria-label="Documentation navigation">
+          <Link
+            className={`docs-sidebar-category docs-sidebar-overview${section === "overview" || !section ? " active" : ""}`}
+            to={`/docs/${guide.slug}/overview`}
+          >
+            <span>{guide.number}</span>
+            Overview
+          </Link>
+          <p className="docs-sidebar-label">In this guide</p>
+          <nav>
+            {topics.map((topic) => {
+              const topicSection = topicSlug(topic);
+              return (
+                <Link
+                  className={`docs-sidebar-topic${section === topicSection ? " active" : ""}`}
+                  key={topic}
+                  to={`/docs/${guide.slug}/${topicSection}`}
+                >
+                  {topic}
+                </Link>
+              );
+            })}
+          </nav>
+          <Link className="docs-sidebar-all" to="/docs">
+            All guide categories <span aria-hidden="true">→</span>
+          </Link>
+        </aside>
+        <article className="guide-article">
+          <p className="eyebrow">
+            Guide {guide.number} / {currentTopic ? "Sub-document" : "Overview"}
+          </p>
+          <h1>{currentTopic || guide.title}</h1>
+          <p className="guide-lead">
+            {currentTopic
+              ? `A focused SoloKit guide for ${currentTopic.toLowerCase()}, with practical decisions and implementation guidance.`
+              : guide.description}
+          </p>
+          {currentTopic ? (
+            <>
+              <div className="guide-note">
+                <span className="guide-note-mark" aria-hidden="true">
+                  i
+                </span>
+                <div>
+                  <h2>What to get right</h2>
+                  <p>
+                    Start with the result the user needs, explain why the choice
+                    matters, then apply the smallest implementation that is clear,
+                    accessible, and easy to maintain.
+                  </p>
+                  <Link
+                    className="subtle-link"
+                    to={`/docs/${guide.slug}/overview`}
+                  >
+                    Back to {guide.title} overview <span aria-hidden="true">→</span>
+                  </Link>
+                </div>
+              </div>
+              <div className="guide-doc-nav" aria-label="More sub-documents">
+                <p className="docs-sidebar-label">Continue in this guide</p>
+                {topics
+                  .filter((topic) => topic !== currentTopic)
+                  .slice(0, 4)
+                  .map((topic) => (
+                    <Link
+                      className="guide-doc-nav-link"
+                      key={topic}
+                      to={`/docs/${guide.slug}/${topicSlug(topic)}`}
+                    >
+                      {topic} <span aria-hidden="true">→</span>
+                    </Link>
+                  ))}
+              </div>
+            </>
+          ) : (
+            <div className="guide-document-grid">
+              {topics.map((topic) => (
+                <Link
+                  className="guide-document-card"
+                  key={topic}
+                  to={`/docs/${guide.slug}/${topicSlug(topic)}`}
+                >
+                  <h2>{topic}</h2>
+                  <span aria-hidden="true">Read guide →</span>
+                </Link>
+              ))}
+            </div>
+          )}
+          <p className="guide-section-label">
+            Current section: <span>{section || "overview"}</span>
+          </p>
+        </article>
+      </div>
     </main>
   );
 }
@@ -823,6 +1060,14 @@ function AppRouter(): ReactElement {
             element={
               <Suspense fallback={<RouteLoading />}>
                 <AccountPage />
+              </Suspense>
+            }
+          />
+          <Route
+            path="/reset-password"
+            element={
+              <Suspense fallback={<RouteLoading />}>
+                <ResetPasswordPage />
               </Suspense>
             }
           />

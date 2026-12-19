@@ -66,7 +66,6 @@ export default function EmailOtpInput({
 
   return (
     <fieldset className="email-otp-fieldset">
-      <legend>6-digit email verification code</legend>
       <div aria-label="Verification code digits" className="email-otp-inputs" role="group">
         {Array.from({ length: 6 }, (_, index) => (
           <input

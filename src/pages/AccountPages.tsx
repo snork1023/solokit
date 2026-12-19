@@ -14,6 +14,7 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
+import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import type { User, UserIdentity } from "@supabase/supabase-js";
 import AccountLoadingSkeleton from "../components/AccountLoadingSkeleton";
 import EmailOtpInput from "../components/EmailOtpInput";
@@ -35,6 +36,20 @@ type AppearanceSettings = {
   textScale: "normal" | "large";
   aiEnabled: boolean;
 };
+
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+
+type TurnstileTheme = "light" | "dark";
+
+function getTurnstileTheme(): TurnstileTheme {
+  const selectedTheme = document.documentElement.dataset.theme;
+  if (selectedTheme === "light" || selectedTheme === "dark") {
+    return selectedTheme;
+  }
+  return window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+}
 
 const appearanceDefaults: AppearanceSettings = {
   theme: "system",
@@ -94,9 +109,16 @@ function StatusMessage({
   return null;
 }
 
-function getPasswordRequirements(password: string): PasswordRequirement[] {
+function getPasswordRequirements(
+  password: string,
+  minimumLength = 8,
+): PasswordRequirement[] {
   return [
-    { id: "length", label: "At least 8 characters", met: password.length >= 8 },
+    {
+      id: "length",
+      label: `At least ${minimumLength} characters`,
+      met: password.length >= minimumLength,
+    },
     { id: "uppercase", label: "One uppercase letter", met: /[A-Z]/.test(password) },
     { id: "lowercase", label: "One lowercase letter", met: /[a-z]/.test(password) },
     { id: "number", label: "One number", met: /\d/.test(password) },
@@ -105,14 +127,16 @@ function getPasswordRequirements(password: string): PasswordRequirement[] {
 
 function PasswordRequirements({
   id,
+  minimumLength,
   password,
 }: {
   id: string;
+  minimumLength?: number;
   password: string;
 }): ReactElement {
   return (
     <ul aria-label="Password requirements" className="password-requirements" id={id}>
-      {getPasswordRequirements(password).map((requirement) => (
+      {getPasswordRequirements(password, minimumLength).map((requirement) => (
         <li
           className={requirement.met ? "is-met" : ""}
           key={requirement.id}
@@ -128,8 +152,18 @@ function PasswordRequirements({
   );
 }
 
-function isPasswordValid(password: string): boolean {
-  return getPasswordRequirements(password).every((requirement) => requirement.met);
+function isPasswordValid(password: string, minimumLength = 8): boolean {
+  return getPasswordRequirements(password, minimumLength).every(
+    (requirement) => requirement.met,
+  );
+}
+
+function createTemporarySignupPassword(): string {
+  const randomBytes = window.crypto.getRandomValues(new Uint8Array(24));
+  const randomHex = Array.from(randomBytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${randomHex}Aa1!`;
 }
 
 async function loadOrCreateProfile(user: User): Promise<Profile> {
@@ -245,34 +279,158 @@ function SettingsMenuIcon({
 function AccountPage(): ReactElement {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const emailInputRef = useRef<HTMLInputElement>(null);
   const isSignup = searchParams.get("mode") === "signup";
   const redirectTo = searchParams.get("redirectTo");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaTheme, setCaptchaTheme] =
+    useState<TurnstileTheme>(getTurnstileTheme);
+  const [requestingLoginOtp, setRequestingLoginOtp] = useState(false);
   const [awaitingEmailOtp, setAwaitingEmailOtp] = useState(false);
+  const [awaitingLoginOtp, setAwaitingLoginOtp] = useState(false);
+  const [awaitingSignupDetails, setAwaitingSignupDetails] = useState(false);
+  const [oauthSignup, setOauthSignup] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [resendCaptchaRequested, setResendCaptchaRequested] = useState(false);
   const [emailOtp, setEmailOtp] = useState("");
+  const [recoveryOtp, setRecoveryOtp] = useState("");
+  const [recoveryStep, setRecoveryStep] = useState<
+    "email" | "otp" | "password" | "done" | null
+  >(null);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const turnstileRef = useRef<TurnstileInstance | null>(null);
   const otpVerificationInProgress = useRef(false);
+  const recoveryOtpVerificationInProgress = useRef(false);
+
+  function resetCaptcha(): void {
+    setCaptchaToken("");
+    turnstileRef.current?.reset();
+  }
+
+  function requireCaptchaToken(): string | null {
+    if (!captchaToken) {
+      setError("Complete the security check before continuing.");
+      return null;
+    }
+    return captchaToken;
+  }
+
+  function handleCaptchaError(): void {
+    setCaptchaToken("");
+    setError(
+      "The security check couldn't load. Check your connection and try again.",
+    );
+  }
+
+  function renderCaptcha(): ReactElement {
+    return (
+      <div className="turnstile-group">
+        <div
+          aria-label="Security check"
+          className="turnstile-widget"
+          role="group"
+        >
+          <Turnstile
+            key={captchaTheme}
+            onError={handleCaptchaError}
+            onExpire={() => {
+              setCaptchaToken("");
+              setError(
+                "The security check expired. Complete it again to continue.",
+              );
+            }}
+            onSuccess={(token) => {
+              setCaptchaToken(token);
+              setError("");
+            }}
+            options={{ size: "normal", theme: captchaTheme }}
+            ref={turnstileRef}
+            siteKey={TURNSTILE_SITE_KEY}
+            scriptOptions={{ onError: handleCaptchaError }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  function beginPasswordReset(): void {
+    resetCaptcha();
+    setResendCaptchaRequested(false);
+    setPassword("");
+    setPasswordConfirmation("");
+    setRecoveryStep("email");
+    setError("");
+    setMessage("");
+  }
+
+  function beginLoginOtpRequest(): void {
+    setRequestingLoginOtp(true);
+    setError("");
+    setMessage("");
+    resetCaptcha();
+  }
 
   useEffect(() => {
     let active = true;
-    void supabase.auth.getUser().then(({ data, error: authError }) => {
+    async function checkExistingSession(): Promise<void> {
+      const { data, error: authError } = await supabase.auth.getUser();
       if (!active) return;
-      if (data.user) {
+      if (authError && authError.name !== "AuthSessionMissingError") {
+        setError(authError.message);
+        return;
+      }
+      if (!data.user) return;
+      if (!isSignup) {
         navigate("/onboarding", { replace: true });
         return;
       }
-      if (authError && authError.name !== "AuthSessionMissingError") {
-        setError(authError.message);
+
+      const { data: profile, error: profileError } = await supabase
+        .from("profiles")
+        .select("id")
+        .eq("id", data.user.id)
+        .maybeSingle();
+      if (!active) return;
+      if (profileError) {
+        setError(profileError.message);
+      } else if (profile) {
+        navigate("/onboarding", { replace: true });
+      } else {
+        setEmail(data.user.email ?? "");
+        setOauthSignup(data.user.app_metadata.provider !== "email");
+        setAwaitingSignupDetails(true);
       }
-    });
+    }
+
+    void checkExistingSession();
     return () => {
       active = false;
     };
-  }, [navigate]);
+  }, [isSignup, navigate]);
+
+  useEffect(() => {
+    function syncCaptchaTheme(event: Event): void {
+      const selectedTheme = (
+        event as CustomEvent<AppearanceSettings["theme"]>
+      ).detail;
+      const nextTheme =
+        selectedTheme === "light" || selectedTheme === "dark"
+          ? selectedTheme
+          : getTurnstileTheme();
+      setCaptchaTheme(nextTheme);
+      setCaptchaToken("");
+    }
+
+    window.addEventListener("solokit-theme-change", syncCaptchaTheme);
+    return () =>
+      window.removeEventListener("solokit-theme-change", syncCaptchaTheme);
+  }, []);
 
   useEffect(() => {
     if (resendCooldown === 0) return;
@@ -287,32 +445,38 @@ function AccountPage(): ReactElement {
     event.preventDefault();
     setError("");
     setMessage("");
-    if (isSignup && !isPasswordValid(password)) {
-      setError(
-        "Meet all password requirements: 8 characters, an uppercase letter, a lowercase letter, and a number.",
-      );
-      return;
-    }
+
+    const token = requireCaptchaToken();
+    if (!token) return;
 
     setBusy(true);
     try {
       if (isSignup) {
         const { data, error: signUpError } = await supabase.auth.signUp({
           email: email.trim(),
-          password,
+          password: createTemporarySignupPassword(),
           options: {
-            emailRedirectTo: `${window.location.origin}/onboarding`,
+            emailRedirectTo: `${window.location.origin}/account?mode=signup`,
+            captchaToken: token,
           },
         });
         if (signUpError) throw signUpError;
         if (data.session) {
-          navigate("/onboarding", { replace: true });
+          const { error: signOutError } = await supabase.auth.signOut({
+            scope: "local",
+          });
+          if (signOutError) throw signOutError;
+          setError(
+            "Email verification is not enabled. Please contact support to finish creating your account.",
+          );
         } else if (!data.user || data.user.identities?.length === 0) {
           setError(
             "Supabase didn't confirm a new signup, so no verification code can be confirmed as sent. If you've signed up before, switch to sign in. Otherwise try again with a different email address.",
           );
         } else {
           setAwaitingEmailOtp(true);
+          setEmailOtp("");
+          setResendCaptchaRequested(false);
           setResendCooldown(60);
           setMessage(
             "We sent a verification code to your email. Enter it below to finish creating your account.",
@@ -322,6 +486,7 @@ function AccountPage(): ReactElement {
         const { error: signInError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
+          options: { captchaToken: token },
         });
         if (signInError) throw signInError;
         navigate("/onboarding", { replace: true });
@@ -331,6 +496,244 @@ function AccountPage(): ReactElement {
         caughtError instanceof Error
           ? caughtError.message
           : "We couldn't complete that request. Try again.",
+      );
+    } finally {
+      setBusy(false);
+      resetCaptcha();
+    }
+  }
+
+  async function sendPasswordReset(): Promise<void> {
+    setError("");
+    setMessage("");
+    if (!emailInputRef.current?.reportValidity()) return;
+    const token = requireCaptchaToken();
+    if (!token) return;
+
+    setBusy(true);
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+        email.trim(),
+        { captchaToken: token },
+      );
+      if (resetError) throw resetError;
+      setRecoveryOtp("");
+      setRecoveryStep("otp");
+      setResendCaptchaRequested(false);
+      setResendCooldown(60);
+      setMessage(
+        "If an account exists for this email, a recovery code is on its way.",
+      );
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't send a password reset link. Try again.",
+      );
+    } finally {
+      setBusy(false);
+      setResendCaptchaRequested(false);
+      resetCaptcha();
+    }
+  }
+
+  async function requestLoginOtp(): Promise<void> {
+    setError("");
+    setMessage("");
+    if (!emailInputRef.current?.reportValidity()) return;
+    const token = requireCaptchaToken();
+    if (!token) return;
+
+    setBusy(true);
+    try {
+      const { error: otpError } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: {
+          captchaToken: token,
+          shouldCreateUser: false,
+        },
+      });
+      if (otpError) throw otpError;
+      setEmailOtp("");
+      setRequestingLoginOtp(false);
+      setAwaitingLoginOtp(true);
+      setResendCaptchaRequested(false);
+      setResendCooldown(60);
+      setMessage(
+        "If an account exists for this email, a sign-in code is on its way.",
+      );
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't send a sign-in code. Try again.",
+      );
+    } finally {
+      setBusy(false);
+      resetCaptcha();
+    }
+  }
+
+  async function verifyLoginOtpCode(code: string): Promise<void> {
+    if (otpVerificationInProgress.current || !/^\d{6}$/.test(code)) return;
+    otpVerificationInProgress.current = true;
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: code,
+        type: "email",
+      });
+      if (verifyError) throw verifyError;
+      if (!data.session) {
+        throw new Error(
+          "The code was accepted but no sign-in session was created. Request a new code and try again.",
+        );
+      }
+      navigate("/onboarding", { replace: true });
+    } catch (caughtError) {
+      setEmailOtp("");
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't verify that code. Check it and try again.",
+      );
+    } finally {
+      setBusy(false);
+      otpVerificationInProgress.current = false;
+    }
+  }
+
+  async function resendLoginOtp(): Promise<void> {
+    if (resendCooldown > 0 || busy) return;
+    const token = requireCaptchaToken();
+    if (!token) return;
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      const { error: otpError } = await supabase.auth.signInWithOtp({
+        email: email.trim(),
+        options: {
+          captchaToken: token,
+          shouldCreateUser: false,
+        },
+      });
+      if (otpError) throw otpError;
+      setEmailOtp("");
+      setResendCooldown(60);
+      setMessage(
+        "If an account exists for this email, a new sign-in code is on its way.",
+      );
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't send a new sign-in code. Try again.",
+      );
+    } finally {
+      setBusy(false);
+      setResendCaptchaRequested(false);
+      resetCaptcha();
+    }
+  }
+
+  async function verifyRecoveryOtpCode(code: string): Promise<void> {
+    if (
+      recoveryOtpVerificationInProgress.current ||
+      !/^\d{6}$/.test(code)
+    ) {
+      return;
+    }
+
+    recoveryOtpVerificationInProgress.current = true;
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
+        email: email.trim(),
+        token: code,
+        type: "recovery",
+      });
+      if (verifyError) throw verifyError;
+      if (!data.session) {
+        throw new Error("The recovery code could not be verified. Request a new code and try again.");
+      }
+      setRecoveryStep("password");
+    } catch (caughtError) {
+      setRecoveryOtp("");
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't verify that code. Check it and try again.",
+      );
+    } finally {
+      setBusy(false);
+      recoveryOtpVerificationInProgress.current = false;
+    }
+  }
+
+  async function resendRecoveryOtp(): Promise<void> {
+    if (resendCooldown > 0 || busy) return;
+    const token = requireCaptchaToken();
+    if (!token) return;
+    setError("");
+    setMessage("");
+    setBusy(true);
+    try {
+      const { error: resendError } = await supabase.auth.resetPasswordForEmail(
+        email.trim(),
+        { captchaToken: token },
+      );
+      if (resendError) throw resendError;
+      setRecoveryOtp("");
+      setResendCooldown(60);
+      setMessage(
+        "If an account exists for this email, a new recovery code is on its way.",
+      );
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't send a new recovery code. Try again.",
+      );
+    } finally {
+      setBusy(false);
+      setResendCaptchaRequested(false);
+      resetCaptcha();
+    }
+  }
+
+  async function updateRecoveredPassword(
+    event: FormEvent<HTMLFormElement>,
+  ): Promise<void> {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (!isPasswordValid(password, 6)) {
+      setError(
+        "Your password needs at least 6 characters, one uppercase letter, one lowercase letter, and one number.",
+      );
+      return;
+    }
+    if (password !== passwordConfirmation) {
+      setError("The passwords don't match. Check both fields and try again.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      setRecoveryStep("done");
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't update your password. Try again.",
       );
     } finally {
       setBusy(false);
@@ -345,7 +748,11 @@ function AccountPage(): ReactElement {
     try {
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
-        options: { redirectTo: `${window.location.origin}/onboarding` },
+        options: {
+          redirectTo: `${window.location.origin}${
+            isSignup ? "/account?mode=signup" : "/onboarding"
+          }`,
+        },
       });
       if (oauthError) {
         setError(oauthError.message);
@@ -368,13 +775,22 @@ function AccountPage(): ReactElement {
     setMessage("");
     setBusy(true);
     try {
-      const { error: verifyError } = await supabase.auth.verifyOtp({
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
         email: email.trim(),
         token: code,
         type: "signup",
       });
       if (verifyError) throw verifyError;
-      navigate("/onboarding", { replace: true });
+      if (!data.session) {
+        throw new Error(
+          "The verification code was accepted but no account session was created. Try signing up again.",
+        );
+      }
+      setAwaitingEmailOtp(false);
+      setAwaitingSignupDetails(true);
+      setOauthSignup(false);
+      setPassword("");
+      setTermsAccepted(false);
     } catch (caughtError) {
       setEmailOtp("");
       setError(
@@ -388,15 +804,65 @@ function AccountPage(): ReactElement {
     }
   }
 
+  async function completeSignup(
+    event: FormEvent<HTMLFormElement>,
+  ): Promise<void> {
+    event.preventDefault();
+    setError("");
+    setMessage("");
+    if (!oauthSignup && !isPasswordValid(password)) {
+      setError(
+        "Meet all password requirements: 8 characters, an uppercase letter, a lowercase letter, and a number.",
+      );
+      return;
+    }
+    if (!termsAccepted) {
+      setError("Agree to the Terms of Service and Privacy Policy to continue.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      let user: User | null;
+      if (oauthSignup) {
+        const { data, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        user = data.user;
+      } else {
+        const { data, error: passwordError } = await supabase.auth.updateUser({
+          password,
+        });
+        if (passwordError) throw passwordError;
+        user = data.user;
+      }
+      if (!user) {
+        throw new Error("We couldn't confirm your account. Please try again.");
+      }
+      await loadOrCreateProfile(user);
+      navigate("/onboarding", { replace: true });
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't finish creating your account. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function resendEmailOtp(): Promise<void> {
     if (resendCooldown > 0 || busy) return;
     setError("");
     setMessage("");
+    const token = requireCaptchaToken();
+    if (!token) return;
     setBusy(true);
     try {
       const { error: resendError } = await supabase.auth.resend({
         type: "signup",
         email: email.trim(),
+        options: { captchaToken: token },
       });
       if (resendError) throw resendError;
       setResendCooldown(60);
@@ -409,72 +875,332 @@ function AccountPage(): ReactElement {
       );
     } finally {
       setBusy(false);
+      setResendCaptchaRequested(false);
+      resetCaptcha();
     }
   }
 
   return (
     <main className="account-page page-width">
       <section aria-labelledby="account-title" className="account-card">
-        <p className="eyebrow">SOLOKIT ACCOUNT</p>
         <h1 id="account-title">
-          {isSignup ? "Make room to build." : "Welcome back."}
+          {recoveryStep === "email"
+            ? "Reset password"
+            : recoveryStep === "otp"
+              ? "Check your email"
+              : recoveryStep === "password"
+                ? "New password"
+                : recoveryStep === "done"
+                  ? "Password updated"
+                  : requestingLoginOtp
+                    ? "Sign in with email"
+                    : awaitingEmailOtp || awaitingLoginOtp
+                    ? awaitingLoginOtp
+                      ? "Sign in with email"
+                      : "Verify your email"
+                    : awaitingSignupDetails
+                      ? "Choose a password"
+                      : isSignup
+                        ? "Welcome to SoloKit"
+                        : "Welcome Back"}
         </h1>
-        <p className="account-intro">
-          {isSignup
-            ? "Create an account to keep your preferences. We’ll ask for your display name next."
-            : "Sign in to pick up where you left off."}
+        <p className="account-intro" style={{ textAlign: "center" }}>
+          {recoveryStep === "email"
+            ? "Enter the email address for your account."
+            : recoveryStep === "otp"
+              ? "Enter the 6-digit recovery code from your email."
+              : recoveryStep === "password"
+                ? "Choose a password you have not used before."
+                : recoveryStep === "done"
+                  ? "Your password has been changed."
+                  : requestingLoginOtp
+                    ? "Enter your email to receive a one-time sign-in code."
+                    : awaitingEmailOtp || awaitingLoginOtp
+                    ? (
+                        <>
+                          Enter the{" "}
+                          {awaitingLoginOtp ? "sign-in" : "verification"} code
+                          sent to <strong>{email}</strong>.
+                        </>
+                      )
+                    : awaitingSignupDetails
+                      ? "Set a password and accept our terms to finish creating your account."
+                      : isSignup
+                        ? "Use your email to create a SoloKit account."
+                        : "Enter your credentials to sign in"}
         </p>
 
-        {!awaitingEmailOtp && (
-        <div aria-label="Continue with a provider" className="oauth-actions">
-          <PrimaryCTA
-            arrow={false}
-            className="settings-button github-signin"
-            disabled={busy}
-            onClick={() => void signInWithProvider("github")}
-            variant="secondary"
-          >
-            <svg
-              aria-hidden="true"
-              className="github-signin-icon"
-              fill="currentColor"
-              height="20"
-              viewBox="-1 -1 26 26"
-              width="20"
+        {!awaitingEmailOtp &&
+          !awaitingLoginOtp &&
+          !requestingLoginOtp &&
+          !awaitingSignupDetails &&
+          recoveryStep === null && (
+          <div aria-label="Continue with a provider" className="oauth-actions">
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button github-signin"
+              disabled={busy}
+              onClick={() => void signInWithProvider("github")}
+              variant="secondary"
             >
-              <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.1c-3.1.67-3.76-1.32-3.76-1.32-.5-1.28-1.24-1.62-1.24-1.62-1.01-.7.08-.69.08-.69 1.12.08 1.71 1.15 1.71 1.15 1 .1.76 2.24 2.6 1.68.1-.73.39-1.23.7-1.52-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.45 3.04-1.15 3.04-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.29-2.61 5.23-5.1 5.51.4.35.75 1.03.75 2.08v3.08c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z" />
-            </svg>
-            Continue with GitHub
-          </PrimaryCTA>
-        </div>
+              <svg
+                aria-hidden="true"
+                className="github-signin-icon"
+                fill="currentColor"
+                height="20"
+                viewBox="-1 -1 26 26"
+                width="20"
+              >
+                <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.1c-3.1.67-3.76-1.32-3.76-1.32-.5-1.28-1.24-1.62-1.24-1.62-1.01-.7.08-.69.08-.69 1.12.08 1.71 1.15 1.71 1.15 1 .1.76 2.24 2.6 1.68.1-.73.39-1.23.7-1.52-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.45 3.04-1.15 3.04-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.29-2.61 5.23-5.1 5.51.4.35.75 1.03.75 2.08v3.08c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z" />
+              </svg>
+              {isSignup ? "Sign up with GitHub" : "Continue with GitHub"}
+            </PrimaryCTA>
+            {!isSignup && (
+              <PrimaryCTA
+                arrow={false}
+                className="settings-button github-signin otp-request"
+                disabled={busy}
+                onClick={beginLoginOtpRequest}
+                variant="secondary"
+              >
+                <svg
+                  aria-hidden="true"
+                  className="otp-request-icon"
+                  fill="none"
+                  height="16"
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth="1.8"
+                  viewBox="0 0 24 24"
+                  width="16"
+                >
+                  <circle cx="8" cy="15" r="4" />
+                  <path d="m10.9 12.1 8.6-8.6 2 2-2 2 1.5 1.5-2 2-1.5-1.5-3.8 3.8" />
+                </svg>
+                Request an OTP
+              </PrimaryCTA>
+            )}
+          </div>
         )}
 
-        {!awaitingEmailOtp && <div aria-hidden="true" className="account-divider">
-          <span>or use email</span>
-        </div>}
+        {!awaitingEmailOtp &&
+          !awaitingLoginOtp &&
+          !requestingLoginOtp &&
+          !awaitingSignupDetails &&
+          recoveryStep === null && (
+          <div aria-hidden="true" className="account-divider">
+            <span>Or</span>
+          </div>
+        )}
 
-        {awaitingEmailOtp ? (
+        {requestingLoginOtp ? (
           <form
             className="settings-form"
             onSubmit={(event) => {
               event.preventDefault();
-              void verifyEmailOtpCode(emailOtp);
+              void requestLoginOtp();
             }}
           >
-            <p className="otp-destination">
-              Enter the verification code sent to <strong>{email}</strong>.
-            </p>
+            <label className="settings-field">
+              <span>Email address</span>
+              <input
+                autoComplete="email"
+                autoFocus
+                onChange={(event) => setEmail(event.target.value)}
+                ref={emailInputRef}
+                required
+                type="email"
+                value={email}
+              />
+            </label>
+            {renderCaptcha()}
+            <StatusMessage error={error} message={message} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy || !captchaToken}
+              type="submit"
+              variant="primary"
+            >
+              {busy ? "Sending code..." : "Send OTP"}
+            </PrimaryCTA>
+          </form>
+        ) : awaitingEmailOtp || awaitingLoginOtp ? (
+          <form
+            className="settings-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (awaitingLoginOtp) {
+                void verifyLoginOtpCode(emailOtp);
+              } else {
+                void verifyEmailOtpCode(emailOtp);
+              }
+            }}
+          >
             <EmailOtpInput
               disabled={busy}
               onChange={setEmailOtp}
-              onComplete={(code) => void verifyEmailOtpCode(code)}
+              onComplete={(code) => {
+                if (awaitingLoginOtp) {
+                  void verifyLoginOtpCode(code);
+                } else {
+                  void verifyEmailOtpCode(code);
+                }
+              }}
               value={emailOtp}
             />
-            <p className="otp-help">
-              No email yet? Check your spam folder. You can resend the code
+            {resendCaptchaRequested && renderCaptcha()}
+            <StatusMessage error={error} message={message} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy}
+              type="submit"
+              variant="primary"
+            >
+              {busy
+                ? "Verifying..."
+                : awaitingLoginOtp
+                  ? "Sign in"
+                  : "Verify email"}
+            </PrimaryCTA>
+            <PrimaryCTA
+              arrow={false}
+              className="settings-text-button otp-resend"
+              disabled={
+                busy ||
+                resendCooldown > 0 ||
+                (resendCaptchaRequested && !captchaToken)
+              }
+              onClick={() => {
+                if (!resendCaptchaRequested) {
+                  setError("");
+                  setMessage("");
+                  setResendCaptchaRequested(true);
+                } else if (awaitingLoginOtp) {
+                  void resendLoginOtp();
+                } else {
+                  void resendEmailOtp();
+                }
+              }}
+              variant="ghost"
+            >
               {resendCooldown > 0
-                ? ` in ${resendCooldown} seconds.`
-                : " now."}
+                ? `Resend code in ${resendCooldown}s`
+                : resendCaptchaRequested
+                  ? captchaToken
+                    ? "Resend code"
+                    : "Complete security check"
+                  : "Resend code"}
+            </PrimaryCTA>
+          </form>
+        ) : awaitingSignupDetails ? (
+          <form
+            className="settings-form"
+            onSubmit={(event) => void completeSignup(event)}
+          >
+            {!oauthSignup && (
+              <label className="settings-field">
+                <span>Password</span>
+                <input
+                  autoComplete="new-password"
+                  aria-describedby="signup-password-requirements"
+                  minLength={8}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  type="password"
+                  value={password}
+                />
+                <PasswordRequirements
+                  id="signup-password-requirements"
+                  password={password}
+                />
+              </label>
+            )}
+            <label className="signup-consent">
+              <input
+                checked={termsAccepted}
+                onChange={(event) => setTermsAccepted(event.target.checked)}
+                required
+                type="checkbox"
+              />
+              <span>
+                I agree to the{" "}
+                <a href="/terms" rel="noopener noreferrer" target="_blank">
+                  Terms of Service
+                </a>{" "}
+                and{" "}
+                <a href="/privacy" rel="noopener noreferrer" target="_blank">
+                  Privacy Policy
+                </a>
+                .
+              </span>
+            </label>
+            <StatusMessage error={error} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy || !termsAccepted}
+              type="submit"
+              variant="primary"
+            >
+              {busy ? "Creating account..." : "Create account"}
+            </PrimaryCTA>
+          </form>
+        ) : recoveryStep === "email" ? (
+          <form
+            className="settings-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void sendPasswordReset();
+            }}
+          >
+            <label className="settings-field">
+              <span>Email address</span>
+              <input
+                autoComplete="email"
+                autoFocus
+                onChange={(event) => setEmail(event.target.value)}
+                ref={emailInputRef}
+                required
+                type="email"
+                value={email}
+              />
+            </label>
+            {renderCaptcha()}
+            <StatusMessage error={error} message={message} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy || !captchaToken}
+              type="submit"
+              variant="primary"
+            >
+              {busy ? "Sending code..." : "Send recovery code"}
+            </PrimaryCTA>
+          </form>
+        ) : recoveryStep === "otp" ? (
+          <form
+            className="settings-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void verifyRecoveryOtpCode(recoveryOtp);
+            }}
+          >
+            <p className="otp-destination">
+              Enter the 6-digit recovery code sent to <strong>{email}</strong>.
+            </p>
+            <EmailOtpInput
+              disabled={busy}
+              onChange={setRecoveryOtp}
+              onComplete={(code) => void verifyRecoveryOtpCode(code)}
+              value={recoveryOtp}
+            />
+            {resendCaptchaRequested && renderCaptcha()}
+            <p className="otp-help">
+              If an account exists for this address, a code has been sent. Check
+              your spam folder if it does not arrive.
             </p>
             <StatusMessage error={error} message={message} />
             <PrimaryCTA
@@ -484,81 +1210,343 @@ function AccountPage(): ReactElement {
               type="submit"
               variant="primary"
             >
-              {busy ? "Verifying..." : "Verify email"}
+              {busy ? "Verifying..." : "Verify recovery code"}
             </PrimaryCTA>
             <PrimaryCTA
               arrow={false}
               className="settings-text-button otp-resend"
-              disabled={busy || resendCooldown > 0}
-              onClick={() => void resendEmailOtp()}
+              disabled={
+                busy ||
+                resendCooldown > 0 ||
+                (resendCaptchaRequested && !captchaToken)
+              }
+              onClick={() => {
+                if (!resendCaptchaRequested) {
+                  setError("");
+                  setMessage("");
+                  setResendCaptchaRequested(true);
+                } else {
+                  void resendRecoveryOtp();
+                }
+              }}
               variant="ghost"
             >
               {resendCooldown > 0
-                ? `Resend code in ${resendCooldown}s`
-                : "Resend code"}
+                ? `Send another code in ${resendCooldown}s`
+                : resendCaptchaRequested
+                  ? captchaToken
+                    ? "Send another code"
+                    : "Complete security check"
+                  : "Resend code"}
+            </PrimaryCTA>
+          </form>
+        ) : recoveryStep === "password" ? (
+          <form
+            className="settings-form"
+            onSubmit={(event) => void updateRecoveredPassword(event)}
+          >
+            <label className="settings-field">
+              <span>New password</span>
+              <input
+                autoComplete="new-password"
+                aria-describedby="recovery-password-requirements"
+                minLength={6}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                type="password"
+                value={password}
+              />
+              <PasswordRequirements
+                id="recovery-password-requirements"
+                minimumLength={6}
+                password={password}
+              />
+            </label>
+            <label className="settings-field">
+              <span>Confirm new password</span>
+              <input
+                autoComplete="new-password"
+                onChange={(event) => setPasswordConfirmation(event.target.value)}
+                required
+                type="password"
+                value={passwordConfirmation}
+              />
+            </label>
+            <StatusMessage error={error} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy}
+              type="submit"
+              variant="primary"
+            >
+              {busy ? "Updating password..." : "Update password"}
+            </PrimaryCTA>
+          </form>
+        ) : recoveryStep === "done" ? (
+          <PrimaryCTA className="account-submit" to="/onboarding">
+            Continue to SoloKit
+          </PrimaryCTA>
+        ) : (
+          <form
+            className="settings-form"
+            onSubmit={(event) => void submit(event)}
+          >
+            <label className="settings-field">
+              <span>Email address</span>
+              <input
+                autoComplete="email"
+                onChange={(event) => setEmail(event.target.value)}
+                ref={emailInputRef}
+                required
+                type="email"
+                value={email}
+              />
+            </label>
+            {!isSignup && (
+              <label className="settings-field">
+                <span>Password</span>
+                <input
+                  autoComplete="current-password"
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                  type="password"
+                  value={password}
+                />
+              </label>
+            )}
+            {renderCaptcha()}
+            <StatusMessage error={error} message={message} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy || !captchaToken}
+              type="submit"
+              variant="primary"
+            >
+              {busy
+                ? isSignup
+                  ? "Sending code..."
+                  : "Please wait..."
+                : isSignup
+                  ? "Send verification code"
+                  : "Sign in"}
+            </PrimaryCTA>
+            {!isSignup && (
+              <PrimaryCTA
+                arrow={false}
+                className="settings-text-button"
+                disabled={busy}
+                onClick={beginPasswordReset}
+                variant="ghost"
+              >
+                Forgot password?
+              </PrimaryCTA>
+            )}
+          </form>
+        )}
+
+        {recoveryStep === null &&
+          !requestingLoginOtp &&
+          !awaitingEmailOtp &&
+          !awaitingLoginOtp && (
+          <p className="account-legal">
+            By continuing, you agree to our{" "}
+            <Link to="/terms">Terms of Service</Link> and{" "}
+            <Link to="/privacy">Privacy Policy</Link>.
+          </p>
+        )}
+      </section>
+    </main>
+  );
+}
+
+export function ResetPasswordPage(): ReactElement {
+  const [loading, setLoading] = useState(true);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const [password, setPassword] = useState("");
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    async function preparePasswordReset(): Promise<void> {
+      try {
+        const searchParams = new URLSearchParams(window.location.search);
+        const tokenHash = searchParams.get("token_hash");
+        const hashParams = new URLSearchParams(
+          window.location.hash.replace(/^#/, ""),
+        );
+        const isRecoveryLink = hashParams.get("type") === "recovery";
+        let expectedAccessToken: string | null = null;
+
+        if (tokenHash) {
+          const { data, error: verifyError } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: "recovery",
+          });
+          if (verifyError) throw verifyError;
+          expectedAccessToken = data.session?.access_token ?? null;
+        } else if (isRecoveryLink) {
+          expectedAccessToken = hashParams.get("access_token");
+          if (!expectedAccessToken || !hashParams.get("refresh_token")) {
+            throw new Error(
+              "This password reset link is invalid or has expired. Request a new one to continue.",
+            );
+          }
+        } else {
+          throw new Error(
+            "This password reset link is invalid or has expired. Request a new one to continue.",
+          );
+        }
+
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        if (
+          !data.session ||
+          !expectedAccessToken ||
+          data.session.access_token !== expectedAccessToken
+        ) {
+          throw new Error(
+            "This password reset link is invalid or has expired. Request a new one to continue.",
+          );
+        }
+
+        if (active) {
+          setReady(true);
+        }
+      } catch (caughtError) {
+        if (active) {
+          setError(
+            caughtError instanceof Error
+              ? caughtError.message
+              : "We couldn't verify this password reset link. Request a new one to continue.",
+          );
+        }
+      } finally {
+        if (active) {
+          window.history.replaceState(
+            window.history.state,
+            "",
+            window.location.pathname,
+          );
+          setLoading(false);
+        }
+      }
+    }
+
+    void preparePasswordReset();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function updatePassword(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setError("");
+    if (!isPasswordValid(password, 6)) {
+      setError(
+        "Your password needs at least 6 characters, one uppercase letter, one lowercase letter, and one number.",
+      );
+      return;
+    }
+    if (password !== passwordConfirmation) {
+      setError("The passwords don't match. Check both fields and try again.");
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const { error: updateError } = await supabase.auth.updateUser({ password });
+      if (updateError) throw updateError;
+      setCompleted(true);
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't update your password. Try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (loading) {
+    return <AccountLoadingSkeleton label="Verifying password reset link..." />;
+  }
+
+  return (
+    <main className="account-page page-width">
+      <section aria-labelledby="reset-password-title" className="account-card">
+        <p className="eyebrow">SOLOKIT ACCOUNT</p>
+        <h1 id="reset-password-title">
+          {completed ? "Password updated." : "Choose a new password."}
+        </h1>
+        <p className="account-intro">
+          {completed
+            ? "Your password has been changed. Continue to SoloKit with your account."
+            : "Create a new password to get back into your account."}
+        </p>
+
+        {completed ? (
+          <PrimaryCTA className="account-submit" to="/onboarding">
+            Continue to SoloKit
+          </PrimaryCTA>
+        ) : ready ? (
+          <form className="settings-form" onSubmit={(event) => void updatePassword(event)}>
+            <label className="settings-field">
+              <span>New password</span>
+              <input
+                autoComplete="new-password"
+                aria-describedby="reset-password-requirements"
+                minLength={6}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+                type="password"
+                value={password}
+              />
+              <PasswordRequirements
+                id="reset-password-requirements"
+                minimumLength={6}
+                password={password}
+              />
+            </label>
+            <label className="settings-field">
+              <span>Confirm new password</span>
+              <input
+                autoComplete="new-password"
+                onChange={(event) => setPasswordConfirmation(event.target.value)}
+                required
+                type="password"
+                value={passwordConfirmation}
+              />
+            </label>
+            <StatusMessage error={error} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy}
+              type="submit"
+              variant="primary"
+            >
+              {busy ? "Updating password..." : "Update password"}
             </PrimaryCTA>
           </form>
         ) : (
-        <form className="settings-form" onSubmit={(event) => void submit(event)}>
-          <label className="settings-field">
-            <span>Email address</span>
-            <input
-              autoComplete="email"
-              onChange={(event) => setEmail(event.target.value)}
-              required
-              type="email"
-              value={email}
-            />
-          </label>
-          <label className="settings-field">
-            <span>Password</span>
-            <input
-              autoComplete={isSignup ? "new-password" : "current-password"}
-              aria-describedby={isSignup ? "signup-password-requirements" : undefined}
-              minLength={isSignup ? 8 : undefined}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-              type="password"
-              value={password}
-            />
-            {isSignup && (
-              <PasswordRequirements
-                id="signup-password-requirements"
-                password={password}
-              />
-            )}
-          </label>
-          <StatusMessage error={error} message={message} />
-          <PrimaryCTA
-            arrow={false}
-            className="settings-button account-submit"
-            disabled={busy}
-            type="submit"
-            variant="primary"
-          >
-            {busy
-              ? "Please wait..."
-              : isSignup
-                ? "Create account"
-                : "Sign in"}
-          </PrimaryCTA>
-        </form>
+          <>
+            <StatusMessage error={error} />
+            <PrimaryCTA
+              className="account-submit"
+              to="/account"
+              variant="secondary"
+            >
+              Request a new reset link
+            </PrimaryCTA>
+          </>
         )}
-
-        <p className="account-switch">
-          {awaitingEmailOtp
-            ? "Entered the wrong email?"
-            : isSignup
-              ? "Already have an account?"
-              : "New to SoloKit?"}{" "}
-          <Link
-            to={`/account?mode=${isSignup ? "login" : "signup"}${
-              redirectTo ? `&redirectTo=${encodeURIComponent(redirectTo)}` : ""
-            }`}
-          >
-            {isSignup ? "Sign in" : "Create an account"}
-          </Link>
-        </p>
       </section>
     </main>
   );
@@ -724,25 +1712,6 @@ function SettingsPage(): ReactElement {
   const [loading, setLoading] = useState(true);
   const [signingOut, setSigningOut] = useState(false);
   const [authError, setAuthError] = useState("");
-  const sectionHeading: Record<SettingsPath, { title: string; description: string }> = {
-    profile: {
-      title: "Profile & account",
-      description: "Update the details and sign-in methods connected to your account.",
-    },
-    billing: {
-      title: "Billing & subscription",
-      description: "Review plans and manage a future SoloKit subscription.",
-    },
-    appearance: {
-      title: "Appearance & display",
-      description: "Choose how SoloKit looks and feels on this device.",
-    },
-    danger: {
-      title: "Danger zone",
-      description: "Delete your account and its associated data permanently.",
-    },
-  };
-
   async function signOutFromSettings(): Promise<void> {
     setSigningOut(true);
     try {
@@ -847,10 +1816,6 @@ function SettingsPage(): ReactElement {
 
   return (
     <main className="settings-page page-width">
-      <header className="settings-section-heading settings-page-heading">
-        <h1>{sectionHeading[activeSection].title}</h1>
-        <p>{sectionHeading[activeSection].description}</p>
-      </header>
       <div className="settings-layout">
         <aside className="settings-sidebar">
           <nav aria-label="Account settings" className="settings-nav">

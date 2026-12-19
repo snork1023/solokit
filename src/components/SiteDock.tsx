@@ -1,26 +1,14 @@
 import {
   useEffect,
-  useMemo,
   useRef,
   useState,
-  type FormEvent,
   type ReactElement,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import type { User } from "@supabase/supabase-js";
 import { showToast } from "../lib/toast";
 import PrimaryCTA from "./PrimaryCTA";
-
-export type SearchGuide = {
-  slug: string;
-  title: string;
-  description: string;
-};
-
-type SiteDockProps = {
-  guides: SearchGuide[];
-};
 
 type Theme = "light" | "dark";
 type ThemeMode = Theme | "system";
@@ -48,7 +36,7 @@ function getThemeSelection(): ThemeSelection {
   return { theme: getDeviceTheme(), source: "device" };
 }
 
-export default function SiteDock({ guides }: SiteDockProps): ReactElement {
+export default function SiteDock(): ReactElement {
   const [themeSelection, setThemeSelection] = useState(getThemeSelection);
   const theme = themeSelection.theme;
   const [isScrolled, setIsScrolled] = useState(false);
@@ -56,10 +44,6 @@ export default function SiteDock({ guides }: SiteDockProps): ReactElement {
   const [accountDisplayName, setAccountDisplayName] = useState("");
   const [accountAvatarUrl, setAccountAvatarUrl] = useState("");
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [noResults, setNoResults] = useState(false);
-  const searchInput = useRef<HTMLInputElement>(null);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuItemsRef = useRef<HTMLDivElement>(null);
   const highlightedMenuOption = useRef<HTMLElement | null>(null);
@@ -75,19 +59,6 @@ export default function SiteDock({ guides }: SiteDockProps): ReactElement {
   const navRef = useRef<HTMLElement>(null);
   const navHighlightFrame = useRef<number | null>(null);
   const navHighlightVisible = useRef(false);
-  const navigate = useNavigate();
-
-  const matchingGuides = useMemo(() => {
-    const normalizedQuery = query.trim().toLocaleLowerCase();
-    if (!normalizedQuery) return guides.slice(0, 4);
-    return guides
-      .filter((guide) =>
-        `${guide.title} ${guide.description}`
-          .toLocaleLowerCase()
-          .includes(normalizedQuery),
-      )
-      .slice(0, 4);
-  }, [guides, query]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -247,10 +218,6 @@ export default function SiteDock({ guides }: SiteDockProps): ReactElement {
   }, []);
 
   useEffect(() => {
-    if (searchOpen) searchInput.current?.focus();
-  }, [searchOpen]);
-
-  useEffect(() => {
     function dismissOutsideAccountMenu(event: PointerEvent): void {
       const menu = accountMenuRef.current;
       if (
@@ -277,34 +244,6 @@ export default function SiteDock({ guides }: SiteDockProps): ReactElement {
       window.removeEventListener("keydown", dismissAccountMenuWithEscape);
     };
   }, [isAccountMenuOpen]);
-
-  useEffect(() => {
-    function handleShortcut(event: KeyboardEvent): void {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLocaleLowerCase() === "k") {
-        event.preventDefault();
-        setSearchOpen((isOpen) => !isOpen);
-      }
-
-      if (event.key === "Escape") setSearchOpen(false);
-    }
-
-    window.addEventListener("keydown", handleShortcut);
-    return () => window.removeEventListener("keydown", handleShortcut);
-  }, []);
-
-  function submitSearch(event: FormEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    const firstMatch = matchingGuides[0];
-    if (!firstMatch) {
-      setNoResults(true);
-      return;
-    }
-
-    setNoResults(false);
-    setSearchOpen(false);
-    setQuery("");
-    navigate(`/docs/${firstMatch.slug}/overview`);
-  }
 
   function toggleTheme(): void {
     const nextTheme = theme === "dark" ? "light" : "dark";
@@ -475,19 +414,6 @@ export default function SiteDock({ guides }: SiteDockProps): ReactElement {
         </nav>
 
         <div className="header-actions">
-          <PrimaryCTA
-            arrow={false}
-            aria-expanded={searchOpen}
-            aria-label="Search guides (Control or Command plus K)"
-            className="search-trigger"
-            onClick={() => setSearchOpen((isOpen) => !isOpen)}
-            size="small"
-            variant="ghost"
-          >
-            <span aria-hidden="true" className="search-icon">⌕</span>
-            <span className="search-label">Search</span>
-            <kbd>⌘ K</kbd>
-          </PrimaryCTA>
           <PrimaryCTA
             arrow={false}
             aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
@@ -685,63 +611,6 @@ export default function SiteDock({ guides }: SiteDockProps): ReactElement {
           )}
         </div>
       </div>
-
-      {searchOpen && (
-        <div className="search-popover">
-          <form onSubmit={submitSearch} role="search">
-            <label className="sr-only" htmlFor="guide-search">
-              Search documentation
-            </label>
-            <input
-              autoComplete="off"
-              id="guide-search"
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setNoResults(false);
-              }}
-              placeholder="Search guides..."
-              ref={searchInput}
-              type="search"
-              value={query}
-            />
-            <PrimaryCTA
-              arrow={false}
-              aria-label="Go to first matching guide"
-              size="small"
-              type="submit"
-            >
-              Enter
-            </PrimaryCTA>
-          </form>
-          <p aria-live="polite" className="search-hint">
-            {noResults
-              ? "No guide matches that search. Try another phrase."
-              : query
-                ? matchingGuides.length
-                  ? "Matching guides"
-                  : "No matching guides yet."
-                : "Popular guides"}
-          </p>
-          {matchingGuides.length > 0 && (
-            <ul className="search-results">
-              {matchingGuides.map((guide) => (
-                <li key={guide.slug}>
-                  <Link
-                    onClick={() => {
-                      setSearchOpen(false);
-                      setQuery("");
-                    }}
-                    to={`/docs/${guide.slug}/overview`}
-                  >
-                    {guide.title}
-                    <span aria-hidden="true">↗</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
     </header>
   );
 }
