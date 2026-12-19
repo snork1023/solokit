@@ -1,0 +1,5 @@
+Contact: mailto:security@getsolokit.dev
+Expires: 2027-12-18T00:00:00.000Z
+Policy: https://github.com/snork1023/solokit/security/policy
+Preferred-Languages: en
+Canonical: https://getsolokit.dev/.well-known/security.txt
