@@ -13,4 +13,5 @@ if (!supabaseUrl || !supabasePublishableKey) {
 export const supabase: SupabaseClient<Database> = createClient<Database>(
   supabaseUrl,
   supabasePublishableKey,
+  { auth: { experimental: { passkey: true } } },
 );

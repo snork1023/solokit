@@ -595,17 +595,11 @@ export default function SiteDock(): ReactElement {
             </div>
           ) : (
             <>
-              <PrimaryCTA
-                arrow={false}
-                className="login-link"
-                size="small"
-                to="/account?mode=login"
-                variant="secondary"
-              >
+              <PrimaryCTA arrow={false} size="small" to="/auth" variant="ghost">
                 Log in
               </PrimaryCTA>
-              <PrimaryCTA size="small" to="/account?mode=signup">
-                Sign up
+              <PrimaryCTA size="small" to="/auth?mode=signup">
+                Get started
               </PrimaryCTA>
             </>
           )}

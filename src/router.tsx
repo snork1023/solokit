@@ -29,11 +29,6 @@ const ResetPasswordPage = lazy(() =>
     default: page,
   })),
 );
-const OnboardingPage = lazy(() =>
-  import("./pages/AccountPages").then(({ OnboardingPage: page }) => ({
-    default: page,
-  })),
-);
 const SettingsPage = lazy(() =>
   import("./pages/AccountPages").then(({ SettingsPage: page }) => ({
     default: page,
@@ -333,11 +328,33 @@ function SiteFooter(): ReactElement {
 }
 
 function SiteLayout({ children }: { children: ReactElement }): ReactElement {
+  const { pathname } = useLocation();
+  const isAccountPage = pathname === "/auth" || pathname === "/account";
+
+  useEffect(() => {
+    if (!isAccountPage) return;
+    let savedTheme: string | null = null;
+    try {
+      savedTheme = window.localStorage.getItem("solokit-theme");
+    } catch (error) {
+      console.warn("Could not read the saved theme.", error);
+    }
+    const theme = savedTheme === "light" || savedTheme === "dark"
+      ? savedTheme
+      : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+    document.getElementById("theme-color")?.setAttribute(
+      "content",
+      theme === "dark" ? "#18181b" : "#fafafa",
+    );
+    window.dispatchEvent(new CustomEvent("solokit-theme-change", { detail: theme }));
+  }, [isAccountPage]);
+
   return (
     <>
-      <SiteDock />
+      {!isAccountPage && <SiteDock />}
       {children}
-      <SiteFooter />
+      {!isAccountPage && <SiteFooter />}
       <ToastHost />
     </>
   );
@@ -823,7 +840,7 @@ function PricingPage(): ReactElement {
             <li>Private and commercial app license</li>
             <li>Unlimited AI messages, subject to rate limits</li>
           </ul>
-          <PrimaryCTA to="/account?mode=signup">
+          <PrimaryCTA to="/auth?mode=signup">
             Get SoloKit Pro
           </PrimaryCTA>
         </article>
@@ -1038,7 +1055,31 @@ function NotFoundPage(): ReactElement {
 }
 
 function RouteLoading(): ReactElement {
+  const { pathname, search } = useLocation();
+  if (pathname === "/auth") {
+    const requestedMode = new URLSearchParams(search).get("mode");
+    if (requestedMode === "onboarding") {
+      return <AccountLoadingSkeleton label="Loading account setup..." mode="onboarding" variant="auth" />;
+    }
+    const mode = requestedMode === "signup" ? "signup" : "login";
+    return <AccountLoadingSkeleton label="Loading account..." mode={mode} variant="auth" />;
+  }
+  if (pathname === "/reset-password") {
+    return <AccountLoadingSkeleton label="Loading password reset..." variant="reset" />;
+  }
+  if (pathname.startsWith("/settings")) {
+    const requestedSection = pathname.split("/")[2];
+    const section = requestedSection === "billing" || requestedSection === "appearance" || requestedSection === "danger"
+      ? requestedSection
+      : "profile";
+    return <AccountLoadingSkeleton label="Loading your account..." section={section} variant="settings" />;
+  }
   return <AccountLoadingSkeleton label="Loading account..." />;
+}
+
+function LegacyAccountRedirect(): ReactElement {
+  const { search, hash } = useLocation();
+  return <Navigate replace to={{ pathname: "/auth", search, hash }} />;
 }
 
 function AppRouter(): ReactElement {
@@ -1056,13 +1097,14 @@ function AppRouter(): ReactElement {
           <Route path="/guides" element={<Navigate replace to="/docs" />} />
           <Route path="/guides/:slug" element={<Navigate replace to="/docs" />} />
           <Route
-            path="/account"
+            path="/auth"
             element={
               <Suspense fallback={<RouteLoading />}>
                 <AccountPage />
               </Suspense>
             }
           />
+          <Route path="/account" element={<LegacyAccountRedirect />} />
           <Route
             path="/reset-password"
             element={
@@ -1071,14 +1113,7 @@ function AppRouter(): ReactElement {
               </Suspense>
             }
           />
-          <Route
-            path="/onboarding"
-            element={
-              <Suspense fallback={<RouteLoading />}>
-                <OnboardingPage />
-              </Suspense>
-            }
-          />
+          <Route path="/onboarding" element={<Navigate replace to="/auth?mode=onboarding" />} />
           <Route
             path="/settings/*"
             element={

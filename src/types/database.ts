@@ -6,6 +6,7 @@ export type Database = {
           id: string;
           display_name: string | null;
           avatar_url: string | null;
+          account_setup_completed: boolean;
           onboarding_completed: boolean;
           created_at: string;
           updated_at: string;
@@ -14,14 +15,14 @@ export type Database = {
           id: string;
           display_name?: string | null;
           avatar_url?: string | null;
-          onboarding_completed?: boolean;
+          account_setup_completed?: boolean;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           display_name?: string | null;
           avatar_url?: string | null;
-          onboarding_completed?: boolean;
+          account_setup_completed?: boolean;
           updated_at?: string;
         };
         Relationships: [];

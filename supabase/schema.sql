@@ -27,9 +27,106 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
+alter table public.profiles add column if not exists account_setup_completed boolean;
+update public.profiles set account_setup_completed = true where account_setup_completed is null;
+alter table public.profiles alter column account_setup_completed set default false;
+alter table public.profiles alter column account_setup_completed set not null;
+
+create or replace function public.enforce_display_name_length()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.display_name is null or char_length(new.display_name) <= 20 then return new; end if;
+  if tg_op = 'UPDATE' and new.display_name is not distinct from old.display_name then return new; end if;
+  raise exception 'Display name must be 20 characters or fewer.' using errcode = '23514';
+end;
+$$;
+
+drop trigger if exists profiles_display_name_length on public.profiles;
+create trigger profiles_display_name_length
+  before insert or update of display_name on public.profiles
+  for each row execute function public.enforce_display_name_length();
+
 alter table public.profiles enable row level security;
 
-grant select, insert, update on public.profiles to authenticated;
+grant select on public.profiles to authenticated;
+revoke insert, update on public.profiles from public, anon, authenticated;
+revoke insert (onboarding_completed), update (onboarding_completed) on public.profiles from public, anon, authenticated;
+grant insert (id, display_name, avatar_url) on public.profiles to authenticated;
+grant update (display_name, avatar_url, account_setup_completed, updated_at) on public.profiles to authenticated;
+grant select on public.profiles to service_role;
+grant update (display_name, onboarding_completed, updated_at) on public.profiles to service_role;
+
+create table if not exists public.onboarding_attempt_limits (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  window_started_at timestamptz not null default now(),
+  attempt_count integer not null default 0
+);
+
+alter table public.onboarding_attempt_limits add column if not exists underage_reported boolean not null default false;
+
+alter table public.onboarding_attempt_limits enable row level security;
+revoke all on public.onboarding_attempt_limits from public, anon, authenticated;
+
+create or replace function public.consume_onboarding_attempt(target_user_id uuid)
+returns boolean
+language sql
+security definer
+set search_path = ''
+as $$
+  insert into public.onboarding_attempt_limits as limits (user_id, window_started_at, attempt_count)
+  values (target_user_id, now(), 1)
+  on conflict (user_id) do update
+  set window_started_at = case
+        when limits.window_started_at <= now() - interval '1 minute' then now()
+        else limits.window_started_at
+      end,
+      attempt_count = case
+        when limits.window_started_at <= now() - interval '1 minute' then 1
+        else limits.attempt_count + 1
+      end
+  returning attempt_count <= 10;
+$$;
+
+revoke all on function public.consume_onboarding_attempt(uuid) from public, anon, authenticated;
+grant execute on function public.consume_onboarding_attempt(uuid) to service_role;
+
+create or replace function public.record_onboarding_decision(target_user_id uuid, eligible boolean, target_display_name text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  requires_deletion boolean;
+begin
+  select underage_reported into requires_deletion
+  from public.onboarding_attempt_limits
+  where user_id = target_user_id
+  for update;
+  if not found then return 'unavailable'; end if;
+
+  if requires_deletion or not eligible then
+    update public.onboarding_attempt_limits set underage_reported = true where user_id = target_user_id;
+    update public.profiles set onboarding_completed = false where id = target_user_id;
+    return 'underage';
+  end if;
+
+  update public.profiles
+  set display_name = target_display_name,
+      account_setup_completed = true,
+      onboarding_completed = true,
+      updated_at = now()
+  where id = target_user_id and onboarding_completed = false;
+  if found then return 'completed'; end if;
+  return 'already_complete';
+end;
+$$;
+
+revoke all on function public.record_onboarding_decision(uuid, boolean, text) from public, anon, authenticated;
+grant execute on function public.record_onboarding_decision(uuid, boolean, text) to service_role;
 
 drop policy if exists "profiles_select_own" on public.profiles;
 create policy "profiles_select_own"
@@ -72,18 +169,23 @@ create trigger on_auth_user_created_profile
   after insert on auth.users
   for each row execute procedure public.create_profile_for_new_user();
 
-insert into public.profiles (id, display_name, onboarding_completed)
+with profiles_to_create as (
+  select
+    users.id,
+    coalesce(
+      nullif(trim(users.raw_user_meta_data ->> 'display_name'), ''),
+      nullif(trim(users.raw_user_meta_data ->> 'full_name'), '')
+    ) as metadata_name
+  from auth.users as users
+  where not exists (select 1 from public.profiles where profiles.id = users.id)
+)
+insert into public.profiles (id, display_name, onboarding_completed, account_setup_completed)
 select
-  users.id,
-  coalesce(
-    nullif(trim(users.raw_user_meta_data ->> 'display_name'), ''),
-    nullif(trim(users.raw_user_meta_data ->> 'full_name'), '')
-  ),
-  coalesce(
-    nullif(trim(users.raw_user_meta_data ->> 'display_name'), ''),
-    nullif(trim(users.raw_user_meta_data ->> 'full_name'), '')
-  ) is not null
-from auth.users as users
+  id,
+  case when char_length(metadata_name) <= 20 then metadata_name else null end,
+  false,
+  true
+from profiles_to_create
 on conflict (id) do nothing;
 
 alter table public.guides enable row level security;

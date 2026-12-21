@@ -5,6 +5,7 @@ import {
   type ChangeEvent,
   type FormEvent,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import {
   Link,
@@ -15,8 +16,11 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import type { User, UserIdentity } from "@supabase/supabase-js";
-import AccountLoadingSkeleton from "../components/AccountLoadingSkeleton";
+import { ChevronDown, Eye, KeyRound, Mail, Pencil, Slash } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import type { AuthError, User, UserIdentity } from "@supabase/supabase-js";
+import AccountLoadingSkeleton, { AccountAuthFormSkeleton } from "../components/AccountLoadingSkeleton";
+import AccountDocsAnimation from "../components/AccountDocsAnimation";
 import EmailOtpInput from "../components/EmailOtpInput";
 import PrimaryCTA from "../components/PrimaryCTA";
 import Switch from "../components/Switch";
@@ -25,11 +29,7 @@ import { showToast } from "../lib/toast";
 import type { Profile } from "../types/database";
 
 type SettingsPath = "profile" | "billing" | "appearance" | "danger";
-type PasswordRequirement = {
-  id: string;
-  label: string;
-  met: boolean;
-};
+type ProviderMethod = "github" | "otp" | "passkey";
 type AppearanceSettings = {
   theme: "light" | "dark" | "system";
   density: "normal" | "compact" | "simple";
@@ -38,6 +38,67 @@ type AppearanceSettings = {
 };
 
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
+const MAX_DISPLAY_NAME_LENGTH = 20;
+const LAST_PROVIDER_KEY = "solokit-last-sign-in-method";
+const PENDING_GITHUB_KEY = "solokit-pending-github-sign-in";
+const UNDERAGE_DELETION_KEY = "solokit-underage-account-deleted";
+
+function readUnderageDeletion(): string | null {
+  try {
+    const storedValue = window.sessionStorage.getItem(UNDERAGE_DELETION_KEY);
+    return storedValue === "true" ? null : storedValue;
+  } catch {
+    return null;
+  }
+}
+
+function setUnderageDeletion(userId?: string): void {
+  try {
+    if (userId) window.sessionStorage.setItem(UNDERAGE_DELETION_KEY, userId);
+    else window.sessionStorage.removeItem(UNDERAGE_DELETION_KEY);
+  } catch {
+    return;
+  }
+}
+
+function readLastProvider(): ProviderMethod | null {
+  try {
+    const method = window.localStorage.getItem(LAST_PROVIDER_KEY);
+    return method === "github" || method === "otp" || method === "passkey"
+      ? method
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastProvider(method: ProviderMethod | null): void {
+  try {
+    if (method) window.localStorage.setItem(LAST_PROVIDER_KEY, method);
+    else window.localStorage.removeItem(LAST_PROVIDER_KEY);
+  } catch {
+    return;
+  }
+}
+
+function setPendingGithub(pending: boolean): void {
+  try {
+    if (pending) window.sessionStorage.setItem(PENDING_GITHUB_KEY, "github");
+    else window.sessionStorage.removeItem(PENDING_GITHUB_KEY);
+  } catch {
+    return;
+  }
+}
+
+function consumePendingGithub(): boolean {
+  try {
+    const pending = window.sessionStorage.getItem(PENDING_GITHUB_KEY) === "github";
+    window.sessionStorage.removeItem(PENDING_GITHUB_KEY);
+    return pending;
+  } catch {
+    return false;
+  }
+}
 
 type TurnstileTheme = "light" | "dark";
 
@@ -109,20 +170,19 @@ function StatusMessage({
   return null;
 }
 
-function getPasswordRequirements(
-  password: string,
-  minimumLength = 8,
-): PasswordRequirement[] {
-  return [
-    {
-      id: "length",
-      label: `At least ${minimumLength} characters`,
-      met: password.length >= minimumLength,
-    },
-    { id: "uppercase", label: "One uppercase letter", met: /[A-Z]/.test(password) },
-    { id: "lowercase", label: "One lowercase letter", met: /[a-z]/.test(password) },
-    { id: "number", label: "One number", met: /\d/.test(password) },
-  ];
+function getPasswordError(password: string, minimumLength = 6): string | null {
+  if (password.length < minimumLength) {
+    return `Your password must be at least ${minimumLength} characters.`;
+  }
+  const hasUppercase = /[A-Z]/.test(password);
+  const hasLowercase = /[a-z]/.test(password);
+  if (!hasUppercase && !hasLowercase) {
+    return "Your password must include uppercase and lowercase letters.";
+  }
+  if (!hasUppercase) return "Your password must include an uppercase letter.";
+  if (!hasLowercase) return "Your password must include a lowercase letter.";
+  if (!/\d/.test(password)) return "Your password must include a number.";
+  return null;
 }
 
 function PasswordRequirements({
@@ -134,36 +194,222 @@ function PasswordRequirements({
   minimumLength?: number;
   password: string;
 }): ReactElement {
+  const [checkedPassword, setCheckedPassword] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!password) {
+      setCheckedPassword(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setCheckedPassword(password), 600);
+    return () => window.clearTimeout(timer);
+  }, [password]);
+
+  const message = !password
+    ? null
+    : password === checkedPassword
+      ? getPasswordError(password, minimumLength)
+      : "Password not strong enough.";
+
   return (
-    <ul aria-label="Password requirements" className="password-requirements" id={id}>
-      {getPasswordRequirements(password, minimumLength).map((requirement) => (
-        <li
-          className={requirement.met ? "is-met" : ""}
-          key={requirement.id}
-        >
-          <span aria-hidden="true">{requirement.met ? "✓" : "○"}</span>
-          <span>{requirement.label}</span>
-          <span className="sr-only">
-            {requirement.met ? "Met" : "Not met"}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <small aria-live="polite" className="password-feedback" id={id}>
+      {message && <><span aria-hidden="true">!</span><span>{message}</span></>}
+    </small>
   );
 }
 
-function isPasswordValid(password: string, minimumLength = 8): boolean {
-  return getPasswordRequirements(password, minimumLength).every(
-    (requirement) => requirement.met,
+function isInvalidOtp(error: AuthError): boolean {
+  return (
+    error.code === "otp_expired" ||
+    error.code === "otp_invalid" ||
+    error.code === "invalid_token" ||
+    (!error.code && (error.status === 400 || error.status === 403))
   );
 }
 
-function createTemporarySignupPassword(): string {
-  const randomBytes = window.crypto.getRandomValues(new Uint8Array(24));
-  const randomHex = Array.from(randomBytes, (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-  return `${randomHex}Aa1!`;
+type DropdownOption = { label: string; value: string };
+
+function CustomDropdown({
+  id,
+  label,
+  invalid,
+  options,
+  onChange,
+  placeholder,
+  value,
+}: {
+  id: string;
+  label: string;
+  invalid: boolean;
+  options: DropdownOption[];
+  onChange: (value: string) => void;
+  placeholder: string;
+  value: string;
+}): ReactElement {
+  const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<"up" | "down">("down");
+  const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const selectedOption = options.find((option) => option.value === value);
+  const filteredOptions = options.filter((option) =>
+    option.label.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
+  const listboxId = `${id}-listbox`;
+
+  function updatePlacement(): void {
+    const bounds = rootRef.current?.getBoundingClientRect();
+    if (!bounds) return;
+    const estimatedHeight = Math.min(224, filteredOptions.length * 34 + 10);
+    const spaceBelow = window.innerHeight - bounds.bottom - 8;
+    const spaceAbove = bounds.top - 8;
+    setPlacement(
+      spaceBelow < estimatedHeight && spaceAbove > spaceBelow ? "up" : "down",
+    );
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    function closeOnOutsideClick(event: MouseEvent): void {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    }
+    updatePlacement();
+    document.addEventListener("mousedown", closeOnOutsideClick);
+    window.addEventListener("resize", updatePlacement);
+    window.addEventListener("scroll", updatePlacement, true);
+    return () => {
+      document.removeEventListener("mousedown", closeOnOutsideClick);
+      window.removeEventListener("resize", updatePlacement);
+      window.removeEventListener("scroll", updatePlacement, true);
+    };
+  }, [filteredOptions.length, open]);
+
+  useEffect(() => {
+    if (!open || filteredOptions.length === 0) return;
+    const activeOption = document.getElementById(`${id}-option-${activeIndex}`);
+    activeOption?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [activeIndex, filteredOptions.length, id, open]);
+
+  function openDropdown(initialQuery = ""): void {
+    const selectedIndex = options.findIndex((option) => option.value === value);
+    setQuery(initialQuery);
+    setActiveIndex(initialQuery ? 0 : Math.max(0, selectedIndex));
+    setOpen(true);
+  }
+
+  function closeDropdown(): void {
+    setOpen(false);
+    setQuery("");
+  }
+
+  function selectOption(option: DropdownOption): void {
+    onChange(option.value);
+    closeDropdown();
+  }
+
+  function handleKeyboard(event: React.KeyboardEvent<HTMLElement>): void {
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (!open) {
+        openDropdown();
+        return;
+      }
+      if (filteredOptions.length === 0) return;
+      setActiveIndex((index) =>
+        event.key === "ArrowDown"
+          ? (index + 1) % filteredOptions.length
+          : (index - 1 + filteredOptions.length) % filteredOptions.length,
+      );
+    } else if (event.key === "Enter") {
+      if (open && filteredOptions[activeIndex]) {
+        event.preventDefault();
+        selectOption(filteredOptions[activeIndex]);
+      }
+    } else if (event.key === "Escape" || event.key === "Tab") {
+      if (open) closeDropdown();
+    } else if (event.key === "Backspace" && open) {
+      event.preventDefault();
+      setQuery((currentQuery) => currentQuery.slice(0, -1));
+      setActiveIndex(0);
+    } else if (event.key === "Home" && open) {
+      event.preventDefault();
+      setActiveIndex(0);
+    } else if (event.key === "End" && open && filteredOptions.length > 0) {
+      event.preventDefault();
+      setActiveIndex(filteredOptions.length - 1);
+    } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && event.key !== " ") {
+      event.preventDefault();
+      if (!open) openDropdown(event.key);
+      else {
+        setQuery((currentQuery) => currentQuery + event.key);
+        setActiveIndex(0);
+      }
+    }
+  }
+
+  return (
+    <div className="birthday-dropdown" ref={rootRef}>
+      <button
+        aria-activedescendant={open && filteredOptions.length > 0 ? `${id}-option-${activeIndex}` : undefined}
+        aria-controls={listboxId}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-invalid={invalid}
+        aria-label={query ? `${label}, filtering by ${query}` : label}
+        className={selectedOption ? "birthday-dropdown-trigger" : "birthday-dropdown-trigger is-placeholder"}
+        onClick={() => open ? closeDropdown() : openDropdown()}
+        onKeyDown={handleKeyboard}
+        type="button"
+      >
+        <span>{selectedOption?.label ?? placeholder}</span>
+        <ChevronDown aria-hidden="true" size={16} />
+      </button>
+      {open && (
+        <div className={`birthday-dropdown-menu is-${placement}`}>
+          <div aria-label={label} className="birthday-dropdown-options" id={listboxId} role="listbox">
+            {filteredOptions.length > 0 && (
+              <span
+                aria-hidden="true"
+                className="birthday-dropdown-indicator"
+                style={{ transform: `translateY(${activeIndex * 34}px)` }}
+              />
+            )}
+            {filteredOptions.map((option, index) => (
+              <button
+                aria-selected={option.value === value}
+                className={index === activeIndex ? "is-active" : undefined}
+                id={`${id}-option-${index}`}
+                key={option.value}
+                onClick={() => selectOption(option)}
+                onMouseEnter={() => setActiveIndex(index)}
+                role="option"
+                tabIndex={-1}
+                type="button"
+              >
+                {option.label}
+              </button>
+            ))}
+            {filteredOptions.length === 0 && (
+              <p className="birthday-dropdown-empty">No matches</p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function isMissingAccountOtpError(error: AuthError): boolean {
+  const detail = `${error.code ?? ""} ${error.message}`;
+  return /user_not_found|email_not_found|(?:user|account).*(?:not found|does not exist)|signups? (?:not allowed|disabled)|otp signup/i.test(detail);
+}
+
+function hasEmailIdentity(user: User): boolean {
+  return (
+    user.app_metadata.provider === "email" ||
+    user.app_metadata.providers?.includes("email") === true ||
+    user.identities?.some((identity) => identity.provider === "email") === true
+  );
 }
 
 async function loadOrCreateProfile(user: User): Promise<Profile> {
@@ -177,10 +423,10 @@ async function loadOrCreateProfile(user: User): Promise<Profile> {
 
   const metadataName =
     user.user_metadata.display_name ?? user.user_metadata.full_name ?? null;
-  const displayName =
-    typeof metadataName === "string" && metadataName.trim()
-      ? metadataName.trim().slice(0, 80)
-      : null;
+  const normalizedMetadataName = typeof metadataName === "string" ? metadataName.trim() : "";
+  const displayName = normalizedMetadataName && normalizedMetadataName.length <= MAX_DISPLAY_NAME_LENGTH
+    ? normalizedMetadataName
+    : null;
   const avatarUrl =
     typeof user.user_metadata.avatar_url === "string"
       ? user.user_metadata.avatar_url
@@ -191,7 +437,6 @@ async function loadOrCreateProfile(user: User): Promise<Profile> {
       id: user.id,
       display_name: displayName,
       avatar_url: avatarUrl,
-      onboarding_completed: Boolean(displayName),
     })
     .select("*")
     .single();
@@ -276,24 +521,62 @@ function SettingsMenuIcon({
   );
 }
 
+function AccountShell({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <main className="account-shell">
+      <div className="account-auth-pane">
+        <div className="account-auth-inner">
+          <Link aria-label="SoloKit home" className="account-brand" to="/">
+            <img alt="" aria-hidden="true" src="/logo.svg" />
+          </Link>
+          {children}
+        </div>
+      </div>
+      <AccountDocsAnimation />
+    </main>
+  );
+}
+
 function AccountPage(): ReactElement {
   const [searchParams] = useSearchParams();
+  const reduceMotion = useReducedMotion();
+  const mode = searchParams.get("mode");
+  const isSignup = mode === "signup";
+  const isOnboarding = mode === "onboarding";
+  return (
+    <AccountShell>
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          initial={{ opacity: 0 }}
+          key={isOnboarding ? "onboarding" : isSignup ? "signup" : "login"}
+          transition={{ duration: reduceMotion ? 0 : 0.12 }}
+        >
+          {isOnboarding ? <OnboardingPage /> : <AccountForm isSignup={isSignup} />}
+        </motion.div>
+      </AnimatePresence>
+    </AccountShell>
+  );
+}
+
+function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
   const navigate = useNavigate();
   const emailInputRef = useRef<HTMLInputElement>(null);
-  const isSignup = searchParams.get("mode") === "signup";
-  const redirectTo = searchParams.get("redirectTo");
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [lastProvider, setLastProvider] = useState<ProviderMethod | null>(readLastProvider);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaTheme, setCaptchaTheme] =
     useState<TurnstileTheme>(getTurnstileTheme);
-  const [requestingLoginOtp, setRequestingLoginOtp] = useState(false);
-  const [awaitingEmailOtp, setAwaitingEmailOtp] = useState(false);
+  const [passwordLogin, setPasswordLogin] = useState(!isSignup);
+  const [passwordStep, setPasswordStep] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [awaitingLoginOtp, setAwaitingLoginOtp] = useState(false);
-  const [awaitingSignupDetails, setAwaitingSignupDetails] = useState(false);
-  const [oauthSignup, setOauthSignup] = useState(false);
-  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [otpStatus, setOtpStatus] = useState<"idle" | "error" | "success">("idle");
+  const [profileRetryUser, setProfileRetryUser] = useState<User | null>(null);
   const [resendCaptchaRequested, setResendCaptchaRequested] = useState(false);
   const [emailOtp, setEmailOtp] = useState("");
   const [recoveryOtp, setRecoveryOtp] = useState("");
@@ -307,6 +590,12 @@ function AccountPage(): ReactElement {
   const turnstileRef = useRef<TurnstileInstance | null>(null);
   const otpVerificationInProgress = useRef(false);
   const recoveryOtpVerificationInProgress = useRef(false);
+
+  function rememberProvider(method: ProviderMethod | null): void {
+    setLastProvider(method);
+    setPendingGithub(false);
+    saveLastProvider(method);
+  }
 
   function resetCaptcha(): void {
     setCaptchaToken("");
@@ -361,50 +650,76 @@ function AccountPage(): ReactElement {
 
   function beginPasswordReset(): void {
     resetCaptcha();
+    setAwaitingLoginOtp(false);
+    setPasswordLogin(true);
+    setPasswordStep(true);
+    setEmailOtp("");
+    setOtpStatus("idle");
     setResendCaptchaRequested(false);
     setPassword("");
+    setShowPassword(false);
     setPasswordConfirmation("");
     setRecoveryStep("email");
     setError("");
     setMessage("");
   }
 
-  function beginLoginOtpRequest(): void {
-    setRequestingLoginOtp(true);
+  function changeLoginMethod(usePassword: boolean): void {
+    setPasswordLogin(usePassword);
+    setPasswordStep(usePassword && awaitingLoginOtp);
+    setAwaitingLoginOtp(false);
+    setPassword("");
+    setShowPassword(false);
+    setEmailOtp("");
+    setOtpStatus("idle");
+    setResendCaptchaRequested(false);
     setError("");
     setMessage("");
     resetCaptcha();
   }
 
+  function goBack(): void {
+    if (recoveryStep === "email" || recoveryStep === "otp") {
+      setRecoveryStep(recoveryStep === "otp" ? "email" : null);
+      setRecoveryOtp("");
+      setOtpStatus("idle");
+      setResendCaptchaRequested(false);
+      setError("");
+      setMessage("");
+      resetCaptcha();
+      return;
+    }
+    if (awaitingLoginOtp) {
+      changeLoginMethod(false);
+      return;
+    }
+    changeLoginMethod(true);
+  }
+
   useEffect(() => {
     let active = true;
     async function checkExistingSession(): Promise<void> {
-      const { data, error: authError } = await supabase.auth.getUser();
-      if (!active) return;
-      if (authError && authError.name !== "AuthSessionMissingError") {
-        setError(authError.message);
-        return;
-      }
-      if (!data.user) return;
-      if (!isSignup) {
-        navigate("/onboarding", { replace: true });
-        return;
-      }
-
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("id")
-        .eq("id", data.user.id)
-        .maybeSingle();
-      if (!active) return;
-      if (profileError) {
-        setError(profileError.message);
-      } else if (profile) {
-        navigate("/onboarding", { replace: true });
-      } else {
-        setEmail(data.user.email ?? "");
-        setOauthSignup(data.user.app_metadata.provider !== "email");
-        setAwaitingSignupDetails(true);
+      try {
+        const { data, error: authError } = await supabase.auth.getUser();
+        if (!active) return;
+        if (authError && authError.name !== "AuthSessionMissingError") {
+          setError(authError.message);
+          return;
+        }
+        const githubCallback = consumePendingGithub();
+        if (!data.user) return;
+        if (githubCallback) rememberProvider("github");
+        navigate("/auth?mode=onboarding", { replace: true });
+      } catch (caughtError) {
+        if (active) {
+          setError(
+            caughtError instanceof Error
+              ? caughtError.message
+              : "We couldn't check your account. Try again.",
+          );
+        }
+      } finally {
+        if (active) setCheckingSession(false);
       }
     }
 
@@ -412,7 +727,17 @@ function AccountPage(): ReactElement {
     return () => {
       active = false;
     };
-  }, [isSignup, navigate]);
+  }, [navigate]);
+
+  useEffect(() => {
+    function syncLastProvider(event: StorageEvent): void {
+      if (event.key === LAST_PROVIDER_KEY || event.key === null) {
+        setLastProvider(readLastProvider());
+      }
+    }
+    window.addEventListener("storage", syncLastProvider);
+    return () => window.removeEventListener("storage", syncLastProvider);
+  }, []);
 
   useEffect(() => {
     function syncCaptchaTheme(event: Event): void {
@@ -443,54 +768,30 @@ function AccountPage(): ReactElement {
 
   async function submit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!passwordLogin) {
+      await requestLoginOtp();
+      return;
+    }
     setError("");
     setMessage("");
+    if (!passwordStep) {
+      setPasswordStep(true);
+      return;
+    }
 
     const token = requireCaptchaToken();
     if (!token) return;
 
     setBusy(true);
     try {
-      if (isSignup) {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password: createTemporarySignupPassword(),
-          options: {
-            emailRedirectTo: `${window.location.origin}/account?mode=signup`,
-            captchaToken: token,
-          },
-        });
-        if (signUpError) throw signUpError;
-        if (data.session) {
-          const { error: signOutError } = await supabase.auth.signOut({
-            scope: "local",
-          });
-          if (signOutError) throw signOutError;
-          setError(
-            "Email verification is not enabled. Please contact support to finish creating your account.",
-          );
-        } else if (!data.user || data.user.identities?.length === 0) {
-          setError(
-            "Supabase didn't confirm a new signup, so no verification code can be confirmed as sent. If you've signed up before, switch to sign in. Otherwise try again with a different email address.",
-          );
-        } else {
-          setAwaitingEmailOtp(true);
-          setEmailOtp("");
-          setResendCaptchaRequested(false);
-          setResendCooldown(60);
-          setMessage(
-            "We sent a verification code to your email. Enter it below to finish creating your account.",
-          );
-        }
-      } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-          options: { captchaToken: token },
-        });
-        if (signInError) throw signInError;
-        navigate("/onboarding", { replace: true });
-      }
+      const { data, error: signInError } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+        options: { captchaToken: token },
+      });
+      if (signInError) throw signInError;
+      rememberProvider(null);
+      await continueWithUser(data.user);
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -518,6 +819,7 @@ function AccountPage(): ReactElement {
       );
       if (resetError) throw resetError;
       setRecoveryOtp("");
+      setOtpStatus("idle");
       setRecoveryStep("otp");
       setResendCaptchaRequested(false);
       setResendCooldown(60);
@@ -550,17 +852,28 @@ function AccountPage(): ReactElement {
         email: email.trim(),
         options: {
           captchaToken: token,
-          shouldCreateUser: false,
+          shouldCreateUser: isSignup ? true : false,
         },
       });
+      if (otpError && !isSignup && isMissingAccountOtpError(otpError)) {
+        setEmailOtp("");
+        setOtpStatus("idle");
+        setAwaitingLoginOtp(true);
+        setResendCaptchaRequested(false);
+        setResendCooldown(60);
+        setMessage("If an account exists for this email, a sign-in code is on its way.");
+        return;
+      }
       if (otpError) throw otpError;
       setEmailOtp("");
-      setRequestingLoginOtp(false);
+      setOtpStatus("idle");
       setAwaitingLoginOtp(true);
       setResendCaptchaRequested(false);
       setResendCooldown(60);
       setMessage(
-        "If an account exists for this email, a sign-in code is on its way.",
+        isSignup
+          ? "Check your email for a verification code."
+          : "If an account exists for this email, a sign-in code is on its way.",
       );
     } catch (caughtError) {
       setError(
@@ -574,27 +887,40 @@ function AccountPage(): ReactElement {
     }
   }
 
+  async function continueWithUser(user: User): Promise<void> {
+    setProfileRetryUser(user);
+    navigate("/auth?mode=onboarding", { replace: true });
+  }
+
   async function verifyLoginOtpCode(code: string): Promise<void> {
     if (otpVerificationInProgress.current || !/^\d{6}$/.test(code)) return;
     otpVerificationInProgress.current = true;
     setError("");
     setMessage("");
     setBusy(true);
+    let invalidCode = false;
     try {
       const { data, error: verifyError } = await supabase.auth.verifyOtp({
         email: email.trim(),
         token: code,
         type: "email",
       });
-      if (verifyError) throw verifyError;
+      if (verifyError) {
+        invalidCode = isInvalidOtp(verifyError);
+        if (invalidCode) setOtpStatus("error");
+        throw verifyError;
+      }
       if (!data.session) {
         throw new Error(
           "The code was accepted but no sign-in session was created. Request a new code and try again.",
         );
       }
-      navigate("/onboarding", { replace: true });
+      rememberProvider("otp");
+      setOtpStatus("success");
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
+      await continueWithUser(data.session.user);
     } catch (caughtError) {
-      setEmailOtp("");
+      if (invalidCode) setEmailOtp("");
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -618,14 +944,24 @@ function AccountPage(): ReactElement {
         email: email.trim(),
         options: {
           captchaToken: token,
-          shouldCreateUser: false,
+          shouldCreateUser: isSignup ? true : false,
         },
       });
+      if (otpError && !isSignup && isMissingAccountOtpError(otpError)) {
+        setEmailOtp("");
+        setOtpStatus("idle");
+        setResendCooldown(60);
+        setMessage("If an account exists for this email, a new sign-in code is on its way.");
+        return;
+      }
       if (otpError) throw otpError;
       setEmailOtp("");
+      setOtpStatus("idle");
       setResendCooldown(60);
       setMessage(
-        "If an account exists for this email, a new sign-in code is on its way.",
+        isSignup
+          ? "A new verification code is on its way."
+          : "If an account exists for this email, a new sign-in code is on its way.",
       );
     } catch (caughtError) {
       setError(
@@ -652,19 +988,27 @@ function AccountPage(): ReactElement {
     setError("");
     setMessage("");
     setBusy(true);
+    let invalidCode = false;
     try {
       const { data, error: verifyError } = await supabase.auth.verifyOtp({
         email: email.trim(),
         token: code,
         type: "recovery",
       });
-      if (verifyError) throw verifyError;
+      if (verifyError) {
+        invalidCode = isInvalidOtp(verifyError);
+        if (invalidCode) setOtpStatus("error");
+        throw verifyError;
+      }
       if (!data.session) {
         throw new Error("The recovery code could not be verified. Request a new code and try again.");
       }
+      rememberProvider(null);
+      setOtpStatus("success");
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
       setRecoveryStep("password");
     } catch (caughtError) {
-      setRecoveryOtp("");
+      if (invalidCode) setRecoveryOtp("");
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -690,6 +1034,7 @@ function AccountPage(): ReactElement {
       );
       if (resendError) throw resendError;
       setRecoveryOtp("");
+      setOtpStatus("idle");
       setResendCooldown(60);
       setMessage(
         "If an account exists for this email, a new recovery code is on its way.",
@@ -713,10 +1058,9 @@ function AccountPage(): ReactElement {
     event.preventDefault();
     setError("");
     setMessage("");
-    if (!isPasswordValid(password, 6)) {
-      setError(
-        "Your password needs at least 6 characters, one uppercase letter, one lowercase letter, and one number.",
-      );
+    const passwordError = getPasswordError(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (password !== passwordConfirmation) {
@@ -745,19 +1089,20 @@ function AccountPage(): ReactElement {
   ): Promise<void> {
     setError("");
     setBusy(true);
+    setPendingGithub(true);
     try {
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${window.location.origin}${
-            isSignup ? "/account?mode=signup" : "/onboarding"
-          }`,
+          redirectTo: `${window.location.origin}/auth${isSignup ? "?mode=signup" : ""}`,
         },
       });
       if (oauthError) {
+        setPendingGithub(false);
         setError(oauthError.message);
       }
     } catch (caughtError) {
+      setPendingGithub(false);
       setError(
         caughtError instanceof Error
           ? caughtError.message
@@ -768,121 +1113,41 @@ function AccountPage(): ReactElement {
     }
   }
 
-  async function verifyEmailOtpCode(code: string): Promise<void> {
-    if (otpVerificationInProgress.current || !/^\d{6}$/.test(code)) return;
-    otpVerificationInProgress.current = true;
-    setError("");
-    setMessage("");
-    setBusy(true);
-    try {
-      const { data, error: verifyError } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: code,
-        type: "signup",
-      });
-      if (verifyError) throw verifyError;
-      if (!data.session) {
-        throw new Error(
-          "The verification code was accepted but no account session was created. Try signing up again.",
-        );
-      }
-      setAwaitingEmailOtp(false);
-      setAwaitingSignupDetails(true);
-      setOauthSignup(false);
-      setPassword("");
-      setTermsAccepted(false);
-    } catch (caughtError) {
-      setEmailOtp("");
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "We couldn't verify that code. Check it and try again.",
-      );
-    } finally {
-      setBusy(false);
-      otpVerificationInProgress.current = false;
-    }
-  }
-
-  async function completeSignup(
-    event: FormEvent<HTMLFormElement>,
-  ): Promise<void> {
-    event.preventDefault();
-    setError("");
-    setMessage("");
-    if (!oauthSignup && !isPasswordValid(password)) {
-      setError(
-        "Meet all password requirements: 8 characters, an uppercase letter, a lowercase letter, and a number.",
-      );
-      return;
-    }
-    if (!termsAccepted) {
-      setError("Agree to the Terms of Service and Privacy Policy to continue.");
-      return;
-    }
-
-    setBusy(true);
-    try {
-      let user: User | null;
-      if (oauthSignup) {
-        const { data, error: userError } = await supabase.auth.getUser();
-        if (userError) throw userError;
-        user = data.user;
-      } else {
-        const { data, error: passwordError } = await supabase.auth.updateUser({
-          password,
-        });
-        if (passwordError) throw passwordError;
-        user = data.user;
-      }
-      if (!user) {
-        throw new Error("We couldn't confirm your account. Please try again.");
-      }
-      await loadOrCreateProfile(user);
-      navigate("/onboarding", { replace: true });
-    } catch (caughtError) {
-      setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "We couldn't finish creating your account. Try again.",
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function resendEmailOtp(): Promise<void> {
-    if (resendCooldown > 0 || busy) return;
+  async function signInWithPasskey(): Promise<void> {
     setError("");
     setMessage("");
     const token = requireCaptchaToken();
     if (!token) return;
     setBusy(true);
     try {
-      const { error: resendError } = await supabase.auth.resend({
-        type: "signup",
-        email: email.trim(),
+      const { data, error: passkeyError } = await supabase.auth.signInWithPasskey({
         options: { captchaToken: token },
       });
-      if (resendError) throw resendError;
-      setResendCooldown(60);
-      setMessage("A new verification code is on its way.");
+      if (passkeyError) throw passkeyError;
+      if (!data?.user || !data.session) {
+        throw new Error("We couldn't sign you in with that passkey. Try again.");
+      }
+      rememberProvider("passkey");
+      await continueWithUser(data.user);
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
           ? caughtError.message
-          : "We couldn't resend the code. Wait a moment and try again.",
+          : "We couldn't sign you in with a passkey. Try again.",
       );
     } finally {
       setBusy(false);
-      setResendCaptchaRequested(false);
       resetCaptcha();
     }
   }
 
+  if (checkingSession) {
+    return <AccountAuthFormSkeleton mode={isSignup ? "signup" : "login"} />;
+  }
+
   return (
-    <main className="account-page page-width">
-      <section aria-labelledby="account-title" className="account-card">
+      <section aria-labelledby="account-title" className="account-card account-auth-form">
+        <div className="account-heading">
         <h1 id="account-title">
           {recoveryStep === "email"
             ? "Reset password"
@@ -892,60 +1157,56 @@ function AccountPage(): ReactElement {
                 ? "New password"
                 : recoveryStep === "done"
                   ? "Password updated"
-                  : requestingLoginOtp
-                    ? "Sign in with email"
-                    : awaitingEmailOtp || awaitingLoginOtp
-                    ? awaitingLoginOtp
-                      ? "Sign in with email"
-                      : "Verify your email"
-                    : awaitingSignupDetails
-                      ? "Choose a password"
-                      : isSignup
-                        ? "Welcome to SoloKit"
-                        : "Welcome Back"}
+                  : profileRetryUser
+                    ? "Continue to your account"
+                  : awaitingLoginOtp
+                    ? "Check your email"
+                    : passwordLogin
+                      ? "Log in"
+                      : isSignup ? "Create your account" : "Log in with a code"}
         </h1>
-        <p className="account-intro" style={{ textAlign: "center" }}>
+        </div>
+        <p className="account-intro">
           {recoveryStep === "email"
             ? "Enter the email address for your account."
             : recoveryStep === "otp"
-              ? "Enter the 6-digit recovery code from your email."
+              ? <>If an account exists for <strong>{email}</strong>, enter the code sent to your email.</>
               : recoveryStep === "password"
                 ? "Choose a password you have not used before."
                 : recoveryStep === "done"
                   ? "Your password has been changed."
-                  : requestingLoginOtp
-                    ? "Enter your email to receive a one-time sign-in code."
-                    : awaitingEmailOtp || awaitingLoginOtp
-                    ? (
+                  : profileRetryUser
+                    ? "We couldn't load your account details."
+                  : awaitingLoginOtp
+                    ? isSignup ? (
                         <>
-                          Enter the{" "}
-                          {awaitingLoginOtp ? "sign-in" : "verification"} code
-                          sent to <strong>{email}</strong>.
+                          Enter the 6-digit code sent to <strong>{email}</strong>.
+                        </>
+                      ) : (
+                        <>
+                          If an account exists for <strong>{email}</strong>, enter its 6-digit code.
                         </>
                       )
-                    : awaitingSignupDetails
-                      ? "Set a password and accept our terms to finish creating your account."
-                      : isSignup
-                        ? "Use your email to create a SoloKit account."
-                        : "Enter your credentials to sign in"}
+                    : passwordLogin
+                      ? "Welcome back to SoloKit."
+                      : isSignup ? "Create your SoloKit account." : "We'll email you a sign-in code."}
         </p>
 
-        {!awaitingEmailOtp &&
+        {!profileRetryUser &&
           !awaitingLoginOtp &&
-          !requestingLoginOtp &&
-          !awaitingSignupDetails &&
+          (isSignup || passwordLogin) &&
           recoveryStep === null && (
           <div aria-label="Continue with a provider" className="oauth-actions">
             <PrimaryCTA
               arrow={false}
-              className="settings-button github-signin"
+              className="settings-button auth-provider-button"
               disabled={busy}
               onClick={() => void signInWithProvider("github")}
               variant="secondary"
             >
               <svg
                 aria-hidden="true"
-                className="github-signin-icon"
+                className="auth-provider-icon"
                 fill="currentColor"
                 height="20"
                 viewBox="-1 -1 26 26"
@@ -953,101 +1214,82 @@ function AccountPage(): ReactElement {
               >
                 <path d="M12 .9a11.1 11.1 0 0 0-3.51 21.63c.56.1.76-.24.76-.54v-2.1c-3.1.67-3.76-1.32-3.76-1.32-.5-1.28-1.24-1.62-1.24-1.62-1.01-.7.08-.69.08-.69 1.12.08 1.71 1.15 1.71 1.15 1 .1.76 2.24 2.6 1.68.1-.73.39-1.23.7-1.52-2.48-.28-5.09-1.24-5.09-5.52 0-1.22.44-2.22 1.15-3-.12-.28-.5-1.42.11-2.96 0 0 .94-.3 3.05 1.15a10.6 10.6 0 0 1 5.55 0c2.11-1.45 3.04-1.15 3.04-1.15.61 1.54.23 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.29-2.61 5.23-5.1 5.51.4.35.75 1.03.75 2.08v3.08c0 .3.2.65.77.54A11.1 11.1 0 0 0 12 .9Z" />
               </svg>
-              {isSignup ? "Sign up with GitHub" : "Continue with GitHub"}
+              <span className="auth-provider-text">Continue with GitHub</span>
+              {lastProvider === "github" && <span className="auth-provider-badge">Last used</span>}
             </PrimaryCTA>
-            {!isSignup && (
-              <PrimaryCTA
-                arrow={false}
-                className="settings-button github-signin otp-request"
-                disabled={busy}
-                onClick={beginLoginOtpRequest}
-                variant="secondary"
-              >
-                <svg
-                  aria-hidden="true"
-                  className="otp-request-icon"
-                  fill="none"
-                  height="16"
-                  stroke="currentColor"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth="1.8"
-                  viewBox="0 0 24 24"
-                  width="16"
+            {!isSignup && passwordLogin && (
+              <>
+                <PrimaryCTA
+                  arrow={false}
+                  className="settings-button auth-provider-button"
+                  disabled={busy}
+                  onClick={() => changeLoginMethod(false)}
+                  variant="secondary"
                 >
-                  <circle cx="8" cy="15" r="4" />
-                  <path d="m10.9 12.1 8.6-8.6 2 2-2 2 1.5 1.5-2 2-1.5-1.5-3.8 3.8" />
-                </svg>
-                Request an OTP
-              </PrimaryCTA>
+                  <Mail aria-hidden="true" className="auth-provider-icon" size={20} />
+                  <span className="auth-provider-text">Continue with OTP</span>
+                  {lastProvider === "otp" && <span className="auth-provider-badge">Last used</span>}
+                </PrimaryCTA>
+                <PrimaryCTA
+                  arrow={false}
+                  className="settings-button auth-provider-button"
+                  disabled={busy}
+                  onClick={() => void signInWithPasskey()}
+                  variant="secondary"
+                >
+                  <KeyRound aria-hidden="true" className="auth-provider-icon" size={20} />
+                  <span className="auth-provider-text">Continue with passkey</span>
+                  {lastProvider === "passkey" && <span className="auth-provider-badge">Last used</span>}
+                </PrimaryCTA>
+              </>
             )}
           </div>
         )}
 
-        {!awaitingEmailOtp &&
+        {!profileRetryUser &&
           !awaitingLoginOtp &&
-          !requestingLoginOtp &&
-          !awaitingSignupDetails &&
+          (isSignup || passwordLogin) &&
           recoveryStep === null && (
           <div aria-hidden="true" className="account-divider">
             <span>Or</span>
           </div>
         )}
 
-        {requestingLoginOtp ? (
-          <form
-            className="settings-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void requestLoginOtp();
-            }}
-          >
-            <label className="settings-field">
-              <span>Email address</span>
-              <input
-                autoComplete="email"
-                autoFocus
-                onChange={(event) => setEmail(event.target.value)}
-                ref={emailInputRef}
-                required
-                type="email"
-                value={email}
-              />
-            </label>
-            {renderCaptcha()}
-            <StatusMessage error={error} message={message} />
+        {profileRetryUser ? (
+          <div className="settings-form">
+            <StatusMessage error={error} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
-              disabled={busy || !captchaToken}
-              type="submit"
+              disabled={busy}
+              onClick={() => {
+                setError("");
+                setBusy(true);
+                void continueWithUser(profileRetryUser)
+                  .catch(() => setError("We couldn't load your account. Try again."))
+                  .finally(() => setBusy(false));
+              }}
               variant="primary"
             >
-              {busy ? "Sending code..." : "Send OTP"}
+              {busy ? "Loading..." : "Try again"}
             </PrimaryCTA>
-          </form>
-        ) : awaitingEmailOtp || awaitingLoginOtp ? (
+          </div>
+        ) : awaitingLoginOtp ? (
           <form
-            className="settings-form"
+            className="settings-form account-otp-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (awaitingLoginOtp) {
-                void verifyLoginOtpCode(emailOtp);
-              } else {
-                void verifyEmailOtpCode(emailOtp);
-              }
+              void verifyLoginOtpCode(emailOtp);
             }}
           >
             <EmailOtpInput
               disabled={busy}
-              onChange={setEmailOtp}
-              onComplete={(code) => {
-                if (awaitingLoginOtp) {
-                  void verifyLoginOtpCode(code);
-                } else {
-                  void verifyEmailOtpCode(code);
-                }
+              onChange={(value) => {
+                setOtpStatus("idle");
+                setEmailOtp(value);
               }}
+              onComplete={(code) => void verifyLoginOtpCode(code)}
+              status={otpStatus}
               value={emailOtp}
             />
             {resendCaptchaRequested && renderCaptcha()}
@@ -1059,11 +1301,7 @@ function AccountPage(): ReactElement {
               type="submit"
               variant="primary"
             >
-              {busy
-                ? "Verifying..."
-                : awaitingLoginOtp
-                  ? "Sign in"
-                  : "Verify email"}
+              {busy ? "Verifying..." : "Continue"}
             </PrimaryCTA>
             <PrimaryCTA
               arrow={false}
@@ -1078,10 +1316,8 @@ function AccountPage(): ReactElement {
                   setError("");
                   setMessage("");
                   setResendCaptchaRequested(true);
-                } else if (awaitingLoginOtp) {
-                  void resendLoginOtp();
                 } else {
-                  void resendEmailOtp();
+                  void resendLoginOtp();
                 }
               }}
               variant="ghost"
@@ -1094,58 +1330,14 @@ function AccountPage(): ReactElement {
                     : "Complete security check"
                   : "Resend code"}
             </PrimaryCTA>
-          </form>
-        ) : awaitingSignupDetails ? (
-          <form
-            className="settings-form"
-            onSubmit={(event) => void completeSignup(event)}
-          >
-            {!oauthSignup && (
-              <label className="settings-field">
-                <span>Password</span>
-                <input
-                  autoComplete="new-password"
-                  aria-describedby="signup-password-requirements"
-                  minLength={8}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                  type="password"
-                  value={password}
-                />
-                <PasswordRequirements
-                  id="signup-password-requirements"
-                  password={password}
-                />
-              </label>
-            )}
-            <label className="signup-consent">
-              <input
-                checked={termsAccepted}
-                onChange={(event) => setTermsAccepted(event.target.checked)}
-                required
-                type="checkbox"
-              />
-              <span>
-                I agree to the{" "}
-                <a href="/terms" rel="noopener noreferrer" target="_blank">
-                  Terms of Service
-                </a>{" "}
-                and{" "}
-                <a href="/privacy" rel="noopener noreferrer" target="_blank">
-                  Privacy Policy
-                </a>
-                .
-              </span>
-            </label>
-            <StatusMessage error={error} />
             <PrimaryCTA
               arrow={false}
-              className="settings-button account-submit"
-              disabled={busy || !termsAccepted}
-              type="submit"
-              variant="primary"
+              className="settings-text-button"
+              disabled={busy}
+              onClick={goBack}
+              variant="ghost"
             >
-              {busy ? "Creating account..." : "Create account"}
+              Wrong email?
             </PrimaryCTA>
           </form>
         ) : recoveryStep === "email" ? (
@@ -1179,29 +1371,38 @@ function AccountPage(): ReactElement {
             >
               {busy ? "Sending code..." : "Send recovery code"}
             </PrimaryCTA>
+            <p className="account-flow-link">
+              Remembered your password?{" "}
+              <PrimaryCTA
+                arrow={false}
+                className="settings-text-button"
+                disabled={busy}
+                onClick={goBack}
+                variant="ghost"
+              >
+                Log in
+              </PrimaryCTA>
+            </p>
           </form>
         ) : recoveryStep === "otp" ? (
           <form
-            className="settings-form"
+            className="settings-form account-otp-form"
             onSubmit={(event) => {
               event.preventDefault();
               void verifyRecoveryOtpCode(recoveryOtp);
             }}
           >
-            <p className="otp-destination">
-              Enter the 6-digit recovery code sent to <strong>{email}</strong>.
-            </p>
             <EmailOtpInput
               disabled={busy}
-              onChange={setRecoveryOtp}
+              onChange={(value) => {
+                setOtpStatus("idle");
+                setRecoveryOtp(value);
+              }}
               onComplete={(code) => void verifyRecoveryOtpCode(code)}
+              status={otpStatus}
               value={recoveryOtp}
             />
             {resendCaptchaRequested && renderCaptcha()}
-            <p className="otp-help">
-              If an account exists for this address, a code has been sent. Check
-              your spam folder if it does not arrive.
-            </p>
             <StatusMessage error={error} message={message} />
             <PrimaryCTA
               arrow={false}
@@ -1239,6 +1440,18 @@ function AccountPage(): ReactElement {
                     : "Complete security check"
                   : "Resend code"}
             </PrimaryCTA>
+            <p className="account-flow-link">
+              Wrong email?{" "}
+              <PrimaryCTA
+                arrow={false}
+                className="settings-text-button"
+                disabled={busy}
+                onClick={goBack}
+                variant="ghost"
+              >
+                Change email
+              </PrimaryCTA>
+            </p>
           </form>
         ) : recoveryStep === "password" ? (
           <form
@@ -1284,7 +1497,7 @@ function AccountPage(): ReactElement {
             </PrimaryCTA>
           </form>
         ) : recoveryStep === "done" ? (
-          <PrimaryCTA className="account-submit" to="/onboarding">
+          <PrimaryCTA className="account-submit" to="/auth?mode=onboarding">
             Continue to SoloKit
           </PrimaryCTA>
         ) : (
@@ -1292,63 +1505,108 @@ function AccountPage(): ReactElement {
             className="settings-form"
             onSubmit={(event) => void submit(event)}
           >
-            <label className="settings-field">
-              <span>Email address</span>
-              <input
-                autoComplete="email"
-                onChange={(event) => setEmail(event.target.value)}
-                ref={emailInputRef}
-                required
-                type="email"
-                value={email}
-              />
-            </label>
-            {!isSignup && (
-              <label className="settings-field">
-                <span>Password</span>
+            <div className="settings-field">
+              <label htmlFor="account-login-email">Email address</label>
+              <div className="account-input-wrap">
                 <input
-                  autoComplete="current-password"
-                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="email"
+                  id="account-login-email"
+                  onChange={(event) => setEmail(event.target.value)}
+                  readOnly={passwordLogin && passwordStep}
+                  ref={emailInputRef}
                   required
-                  type="password"
-                  value={password}
+                  type="email"
+                  value={email}
                 />
-              </label>
+                {passwordLogin && passwordStep && (
+                  <PrimaryCTA
+                    aria-label="Edit email address"
+                    arrow={false}
+                    className="account-input-action"
+                    disabled={busy}
+                    onClick={() => {
+                      setPasswordStep(false);
+                      setPassword("");
+                      setShowPassword(false);
+                      setError("");
+                      setMessage("");
+                      resetCaptcha();
+                      emailInputRef.current?.focus();
+                    }}
+                    title="Edit email address"
+                    variant="ghost"
+                  >
+                    <Pencil aria-hidden="true" size={17} />
+                  </PrimaryCTA>
+                )}
+              </div>
+            </div>
+            {passwordLogin && passwordStep && (
+              <div className="settings-field account-password-reveal">
+                <div className="account-field-heading">
+                  <label htmlFor="account-login-password">Password</label>
+                  <PrimaryCTA
+                    arrow={false}
+                    className="settings-text-button account-forgot-password"
+                    disabled={busy}
+                    onClick={beginPasswordReset}
+                    variant="ghost"
+                  >
+                    Forgot password?
+                  </PrimaryCTA>
+                </div>
+                <div className="account-input-wrap">
+                  <input
+                    autoComplete="current-password"
+                    autoFocus
+                    id="account-login-password"
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                  />
+                  <PrimaryCTA
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    arrow={false}
+                    className="account-input-action"
+                    disabled={busy}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    title={showPassword ? "Hide password" : "Show password"}
+                    variant="ghost"
+                  >
+                    <span className="account-password-icon">
+                      <Eye aria-hidden="true" size={20} />
+                      <Slash aria-hidden="true" className={`account-password-slash${showPassword ? " is-visible" : ""}`} size={20} />
+                    </span>
+                  </PrimaryCTA>
+                </div>
+              </div>
             )}
             {renderCaptcha()}
             <StatusMessage error={error} message={message} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
-              disabled={busy || !captchaToken}
+              disabled={busy || ((!passwordLogin || passwordStep) && !captchaToken)}
               type="submit"
               variant="primary"
             >
-              {busy
-                ? isSignup
-                  ? "Sending code..."
-                  : "Please wait..."
-                : isSignup
-                  ? "Send verification code"
-                  : "Sign in"}
+              {busy ? (passwordLogin ? "Logging in..." : "Sending code...") : passwordLogin && passwordStep ? "Log in" : "Continue"}
             </PrimaryCTA>
-            {!isSignup && (
-              <PrimaryCTA
-                arrow={false}
-                className="settings-text-button"
-                disabled={busy}
-                onClick={beginPasswordReset}
-                variant="ghost"
-              >
-                Forgot password?
-              </PrimaryCTA>
-            )}
           </form>
         )}
 
+        {!profileRetryUser && !awaitingLoginOtp &&
+          recoveryStep === null && (isSignup || passwordLogin) && (
+          <p className="account-switch">
+            {isSignup ? "Already have an account? " : "Don't have an account? "}
+            <Link to={isSignup ? "/auth" : "/auth?mode=signup"}>
+              {isSignup ? "Log in" : "Create your account"}
+            </Link>
+          </p>
+        )}
+
         {recoveryStep === null &&
-          !requestingLoginOtp &&
-          !awaitingEmailOtp &&
           !awaitingLoginOtp && (
           <p className="account-legal">
             By continuing, you agree to our{" "}
@@ -1357,7 +1615,6 @@ function AccountPage(): ReactElement {
           </p>
         )}
       </section>
-    </main>
   );
 }
 
@@ -1416,6 +1673,8 @@ export function ResetPasswordPage(): ReactElement {
         }
 
         if (active) {
+          setPendingGithub(false);
+          saveLastProvider(null);
           setReady(true);
         }
       } catch (caughtError) {
@@ -1447,10 +1706,9 @@ export function ResetPasswordPage(): ReactElement {
   async function updatePassword(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setError("");
-    if (!isPasswordValid(password, 6)) {
-      setError(
-        "Your password needs at least 6 characters, one uppercase letter, one lowercase letter, and one number.",
-      );
+    const passwordError = getPasswordError(password);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (password !== passwordConfirmation) {
@@ -1475,7 +1733,7 @@ export function ResetPasswordPage(): ReactElement {
   }
 
   if (loading) {
-    return <AccountLoadingSkeleton label="Verifying password reset link..." />;
+    return <AccountLoadingSkeleton label="Verifying password reset link..." variant="reset" />;
   }
 
   return (
@@ -1492,7 +1750,7 @@ export function ResetPasswordPage(): ReactElement {
         </p>
 
         {completed ? (
-          <PrimaryCTA className="account-submit" to="/onboarding">
+          <PrimaryCTA className="account-submit" to="/auth?mode=onboarding">
             Continue to SoloKit
           </PrimaryCTA>
         ) : ready ? (
@@ -1540,7 +1798,7 @@ export function ResetPasswordPage(): ReactElement {
             <StatusMessage error={error} />
             <PrimaryCTA
               className="account-submit"
-              to="/account"
+              to="/auth"
               variant="secondary"
             >
               Request a new reset link
@@ -1556,21 +1814,45 @@ function OnboardingPage(): ReactElement {
   const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [displayName, setDisplayName] = useState("");
+  const [birthMonth, setBirthMonth] = useState("");
+  const [birthDay, setBirthDay] = useState("");
+  const [birthYear, setBirthYear] = useState("");
+  const [birthDateError, setBirthDateError] = useState("");
+  const [underageDeleted, setUnderageDeleted] = useState(Boolean(readUnderageDeletion()));
+  const [signOutFailed, setSignOutFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const currentYear = new Date().getUTCFullYear();
+  const daysInMonth = birthMonth && birthYear
+    ? new Date(Date.UTC(Number(birthYear), Number(birthMonth), 0)).getUTCDate()
+    : 31;
+  const setupStep = profile?.account_setup_completed ? 2 : 1;
+  const needsPassword = Boolean(user && hasEmailIdentity(user));
 
   useEffect(() => {
     let active = true;
     async function loadOnboarding(): Promise<void> {
+      const deletedUserId = readUnderageDeletion();
       const { data, error: userError } = await supabase.auth.getUser();
       if (!active) return;
+      if (data.user && deletedUserId && data.user.id !== deletedUserId) {
+        setUnderageDeletion();
+        setUnderageDeleted(false);
+      } else if (underageDeleted || deletedUserId) {
+        setUnderageDeleted(true);
+        setLoading(false);
+        return;
+      }
       if (userError || !data.user) {
         if (userError && userError.name !== "AuthSessionMissingError") {
           setError(userError.message);
         } else {
-          navigate("/account?mode=signup", { replace: true });
+          navigate("/auth?mode=signup", { replace: true });
         }
         setLoading(false);
         return;
@@ -1601,71 +1883,237 @@ function OnboardingPage(): ReactElement {
     return () => {
       active = false;
     };
-  }, [navigate]);
+  }, [navigate, underageDeleted]);
 
-  async function completeOnboarding(event: FormEvent<HTMLFormElement>): Promise<void> {
+  async function clearDeletedSession(): Promise<boolean> {
+    setBusy(true);
+    setError("");
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+      if (signOutError) throw signOutError;
+      setSignOutFailed(false);
+      return true;
+    } catch {
+      setSignOutFailed(true);
+      setError("Your account was deleted, but this device could not finish signing out. Try again.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function leaveDeletedAccount(): Promise<void> {
+    if (!await clearDeletedSession()) return;
+    setUnderageDeletion();
+    navigate("/", { replace: true });
+  }
+
+  async function completeAccountSetup(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     if (!user || !profile) return;
-    const name = displayName.trim();
-    if (!name || name.length > 80) {
-      setError("Enter a display name between 1 and 80 characters.");
+    const passwordValidationError = needsPassword ? getPasswordError(password) : null;
+    if (passwordValidationError) {
+      setError(passwordValidationError);
+      return;
+    }
+    if (!termsAccepted) {
+      setError("Agree to the Terms of Service and Privacy Policy to continue.");
       return;
     }
 
     setBusy(true);
     setError("");
-    const { data, error: updateError } = await supabase
-      .from("profiles")
-      .update({
-        display_name: name,
-        onboarding_completed: true,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", user.id)
-      .select("*")
-      .single();
-    setBusy(false);
-    if (updateError) {
-      setError(updateError.message);
+    try {
+      if (needsPassword) {
+        const { error: updatePasswordError } = await supabase.auth.updateUser({ password });
+        if (updatePasswordError) throw updatePasswordError;
+      }
+      const { data: updatedProfile, error: profileError } = await supabase
+        .from("profiles")
+        .update({ account_setup_completed: true })
+        .eq("id", user.id)
+        .select("*")
+        .single();
+      if (profileError) throw profileError;
+      setPassword("");
+      setShowPassword(false);
+      setProfile(updatedProfile);
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "We couldn't save your account setup. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function completeOnboarding(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!user || !profile) return;
+    const name = displayName.trim();
+    if (!name || name.length > MAX_DISPLAY_NAME_LENGTH) {
+      setError(`Enter a display name between 1 and ${MAX_DISPLAY_NAME_LENGTH} characters.`);
       return;
     }
-    setProfile(data);
-    notifyProfileUpdated();
-    navigate("/settings/profile", { replace: true });
+    if (!birthMonth || !birthDay || !birthYear || Number(birthDay) > daysInMonth) {
+      setBirthDateError("Enter a valid date of birth.");
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    setBirthDateError("");
+    try {
+      const { data, error: setupError } = await supabase.functions.invoke<{ status: "completed" | "underage_deleted" }>(
+        "complete-onboarding",
+        {
+          body: {
+            displayName: name,
+            birthDate: `${birthYear}-${birthMonth.padStart(2, "0")}-${birthDay.padStart(2, "0")}`,
+          },
+        },
+      );
+      if (setupError) {
+        let detail = setupError.message;
+        if (setupError.context instanceof Response) {
+          try {
+            const responseBody: unknown = await setupError.context.clone().json();
+            if (typeof responseBody === "object" && responseBody !== null && "error" in responseBody && typeof responseBody.error === "string") {
+              detail = responseBody.error;
+            }
+          } catch {
+            detail = setupError.message;
+          }
+          if (setupError.context.status === 400 && detail.toLowerCase().includes("date of birth")) {
+            setBirthDateError(detail);
+            return;
+          }
+        }
+        throw new Error(detail);
+      }
+      if (data?.status === "underage_deleted") {
+        setUnderageDeletion(user.id);
+        setUnderageDeleted(true);
+        setPendingGithub(false);
+        saveLastProvider(null);
+        return;
+      }
+      if (data?.status !== "completed") throw new Error("Account setup could not be confirmed. Try again.");
+      notifyProfileUpdated();
+      navigate("/settings/profile", { replace: true });
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "We couldn't complete account setup. Try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (loading) {
-    return <AccountLoadingSkeleton label="Preparing your profile..." />;
+    return <AccountAuthFormSkeleton mode="onboarding" />;
+  }
+  if (underageDeleted) {
+    return (
+      <section aria-labelledby="minimum-age-title" className="account-card">
+        <h1 id="minimum-age-title">You must be 13 or older</h1>
+        <p className="account-intro">Your account has been deleted because SoloKit is for people aged 13 and over.</p>
+        <StatusMessage error={error} />
+        <PrimaryCTA
+          arrow={false}
+          className="account-submit"
+          disabled={busy}
+          onClick={() => void leaveDeletedAccount()}
+          variant="primary"
+        >
+          {busy ? "Signing out..." : signOutFailed ? "Retry return home" : "Return home"}
+        </PrimaryCTA>
+      </section>
+    );
   }
   if (!user || !profile) {
     return (
-      <main className="account-page page-width">
-        <section className="account-card">
-          <p className="eyebrow">PROFILE SETUP</p>
-          <h1>We couldn’t load your profile.</h1>
-          <StatusMessage error={error} />
-          <PrimaryCTA
-            arrow={false}
-            className="settings-button"
-            onClick={() => window.location.reload()}
-            variant="secondary"
-          >
-            Try again
-          </PrimaryCTA>
-        </section>
-      </main>
+      <section className="account-card">
+        <p className="eyebrow">PROFILE SETUP</p>
+        <h1>We couldn't load your profile.</h1>
+        <StatusMessage error={error} />
+        <PrimaryCTA
+          arrow={false}
+          className="settings-button"
+          onClick={() => window.location.reload()}
+          variant="secondary"
+        >
+          Try again
+        </PrimaryCTA>
+      </section>
     );
   }
 
   return (
-    <main className="account-page page-width">
       <section aria-labelledby="onboarding-title" className="account-card">
-        <p className="eyebrow">ONE QUICK STEP</p>
-        <h1 id="onboarding-title">What should we call you?</h1>
+        <div aria-label={`Step ${setupStep} of 2`} className="account-progress" role="progressbar" aria-valuemax={2} aria-valuemin={1} aria-valuenow={setupStep}>
+          <span className="is-complete" />
+          <span className={setupStep === 2 ? "is-complete" : ""} />
+        </div>
+        <p className="eyebrow">STEP {setupStep} OF 2</p>
+        <h1 id="onboarding-title">
+          {setupStep === 1 ? "Secure your account" : "Welcome to SoloKit"}
+        </h1>
         <p className="account-intro">
-          Choose a display name for your SoloKit profile. You can change it
-          any time in your account settings.
+          {setupStep === 1
+            ? needsPassword
+              ? "Create a password and accept the terms to continue."
+              : "Accept the terms to continue setting up your account."
+            : "Choose a display name and confirm your age to finish setting up your account."}
         </p>
+        {setupStep === 1 ? (
+          <form className="settings-form" onSubmit={(event) => void completeAccountSetup(event)}>
+            {needsPassword && (
+              <div className="settings-field account-password-reveal">
+                <label htmlFor="onboarding-password">Password</label>
+                <div className="account-input-wrap">
+                  <input
+                    autoComplete="new-password"
+                    aria-describedby="onboarding-password-requirements"
+                    autoFocus
+                    id="onboarding-password"
+                    minLength={6}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                  />
+                  <PrimaryCTA
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    arrow={false}
+                    className="account-input-action"
+                    disabled={busy}
+                    onClick={() => setShowPassword((visible) => !visible)}
+                    title={showPassword ? "Hide password" : "Show password"}
+                    variant="ghost"
+                  >
+                    <span className="account-password-icon">
+                      <Eye aria-hidden="true" size={20} />
+                      <Slash aria-hidden="true" className={`account-password-slash${showPassword ? " is-visible" : ""}`} size={20} />
+                    </span>
+                  </PrimaryCTA>
+                </div>
+                <PasswordRequirements id="onboarding-password-requirements" password={password} />
+              </div>
+            )}
+            <label className="signup-consent">
+              <input
+                checked={termsAccepted}
+                onChange={(event) => setTermsAccepted(event.target.checked)}
+                required
+                type="checkbox"
+              />
+              <span>
+                I agree to the <a href="/terms" rel="noopener noreferrer" target="_blank">Terms of Service</a> and <a href="/privacy" rel="noopener noreferrer" target="_blank">Privacy Policy</a>.
+              </span>
+            </label>
+            <StatusMessage error={error} />
+            <PrimaryCTA arrow={false} className="settings-button account-submit" disabled={busy || !termsAccepted} type="submit" variant="primary">
+              {busy ? "Saving..." : "Continue"}
+            </PrimaryCTA>
+          </form>
+        ) : (
         <form
           className="settings-form"
           onSubmit={(event) => void completeOnboarding(event)}
@@ -1675,12 +2123,65 @@ function OnboardingPage(): ReactElement {
             <input
               autoComplete="name"
               autoFocus
-              maxLength={80}
+              maxLength={MAX_DISPLAY_NAME_LENGTH}
               onChange={(event) => setDisplayName(event.target.value)}
               required
               value={displayName}
             />
           </label>
+          <fieldset aria-describedby="birthdate-error" className="settings-field birthday-field">
+            <legend>Date of birth</legend>
+            <div className="birthday-grid">
+              <CustomDropdown
+                id="birth-month"
+                invalid={Boolean(birthDateError)}
+                label="Birth month"
+                onChange={(nextMonth) => {
+                  if (nextMonth && birthYear && Number(birthDay) > new Date(Date.UTC(Number(birthYear), Number(nextMonth), 0)).getUTCDate()) setBirthDay("");
+                  setBirthMonth(nextMonth);
+                  setBirthDateError("");
+                }}
+                options={["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((month, index) => ({
+                  label: month,
+                  value: String(index + 1),
+                }))}
+                placeholder="Month"
+                value={birthMonth}
+              />
+              <CustomDropdown
+                id="birth-day"
+                invalid={Boolean(birthDateError)}
+                label="Birth day"
+                onChange={(nextDay) => {
+                  setBirthDay(nextDay);
+                  setBirthDateError("");
+                }}
+                options={Array.from({ length: daysInMonth }, (_, index) => ({
+                  label: String(index + 1),
+                  value: String(index + 1),
+                }))}
+                placeholder="Day"
+                value={birthDay}
+              />
+              <CustomDropdown
+                id="birth-year"
+                invalid={Boolean(birthDateError)}
+                label="Birth year"
+                onChange={(nextYear) => {
+                  if (nextYear && birthMonth && Number(birthDay) > new Date(Date.UTC(Number(nextYear), Number(birthMonth), 0)).getUTCDate()) setBirthDay("");
+                  setBirthYear(nextYear);
+                  setBirthDateError("");
+                }}
+                options={Array.from({ length: currentYear - 1899 }, (_, index) => ({
+                  label: String(currentYear - index),
+                  value: String(currentYear - index),
+                }))}
+                placeholder="Year"
+                value={birthYear}
+              />
+            </div>
+            <span className="birthday-error" id="birthdate-error" role="alert">{birthDateError}</span>
+          </fieldset>
           <StatusMessage error={error} />
           <PrimaryCTA
             arrow={false}
@@ -1692,8 +2193,8 @@ function OnboardingPage(): ReactElement {
             {busy ? "Saving profile..." : "Continue"}
           </PrimaryCTA>
         </form>
+        )}
       </section>
-    </main>
   );
 }
 
@@ -1754,7 +2255,7 @@ function SettingsPage(): ReactElement {
       }
       if (!sessionData.session) {
         navigate(
-          `/account?mode=login&redirectTo=${encodeURIComponent(location.pathname)}`,
+          `/auth?mode=login&redirectTo=${encodeURIComponent(location.pathname)}`,
           { replace: true },
         );
         return;
@@ -1769,7 +2270,7 @@ function SettingsPage(): ReactElement {
           const accountProfile = await loadOrCreateProfile(data.user);
           if (!active) return;
           if (!accountProfile.onboarding_completed) {
-            navigate("/onboarding", { replace: true });
+            navigate("/auth?mode=onboarding", { replace: true });
             return;
           }
           setProfile(accountProfile);
@@ -1797,6 +2298,7 @@ function SettingsPage(): ReactElement {
     return (
       <AccountLoadingSkeleton
         label="Loading your account..."
+        section={activeSection}
         variant="settings"
       />
     );
@@ -1812,7 +2314,7 @@ function SettingsPage(): ReactElement {
       </main>
     );
   }
-  if (!user) return <Navigate replace to="/account?mode=login" />;
+  if (!user) return <Navigate replace to="/auth?mode=login" />;
 
   return (
     <main className="settings-page page-width">
@@ -1866,7 +2368,7 @@ function SettingsPage(): ReactElement {
           {activeSection === "billing" && <BillingSettings />}
           {activeSection === "appearance" && <AppearanceSettingsPage />}
           {activeSection === "danger" && (
-            <DangerSettings onDeleted={() => navigate("/account?mode=signup")} />
+            <DangerSettings onDeleted={() => navigate("/auth?mode=signup")} />
           )}
         </section>
       </div>
@@ -1938,8 +2440,8 @@ function ProfileSettings({
   async function updateDisplayName(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     const name = displayName.trim();
-    if (!name || name.length > 80) {
-      setError("Enter a display name between 1 and 80 characters.");
+    if (!name || name.length > MAX_DISPLAY_NAME_LENGTH) {
+      setError(`Enter a display name between 1 and ${MAX_DISPLAY_NAME_LENGTH} characters.`);
       return;
     }
 
@@ -2041,10 +2543,9 @@ function ProfileSettings({
 
   async function updatePassword(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
-    if (!isPasswordValid(newPassword)) {
-      setError(
-        "Meet all password requirements: 8 characters, an uppercase letter, a lowercase letter, and a number.",
-      );
+    const passwordError = getPasswordError(newPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
     if (newPassword !== passwordConfirm) {
@@ -2083,6 +2584,25 @@ function ProfileSettings({
       return;
     }
     setMessage("A new verification link is on its way.");
+  }
+
+  async function addPasskey(): Promise<void> {
+    setBusy("passkey");
+    setError("");
+    setMessage("");
+    try {
+      const { error: passkeyError } = await supabase.auth.registerPasskey();
+      if (passkeyError) throw passkeyError;
+      setMessage("Your passkey is ready to use the next time you log in.");
+    } catch (caughtError) {
+      setError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "We couldn't add your passkey. Try again.",
+      );
+    } finally {
+      setBusy("");
+    }
   }
 
   async function linkProvider(provider: "github"): Promise<void> {
@@ -2361,14 +2881,14 @@ function ProfileSettings({
             {credentialDialog === "name" ? (
               <form className="settings-form" onSubmit={(event) => void updateDisplayName(event)}>
                 <p className="settings-dialog-description">
-                  Choose the name shown on your SoloKit account.
+                  Choose the name shown on your SoloKit account, up to {MAX_DISPLAY_NAME_LENGTH} characters.
                 </p>
                 <label className="settings-field">
                   <span>Display name</span>
                   <input
                     autoComplete="name"
                     autoFocus
-                    maxLength={80}
+                    maxLength={MAX_DISPLAY_NAME_LENGTH}
                     onChange={(event) => setDisplayName(event.target.value)}
                     required
                     value={displayName}
@@ -2431,7 +2951,7 @@ function ProfileSettings({
             ) : (
               <form className="settings-form" onSubmit={(event) => void updatePassword(event)}>
                 <p className="settings-dialog-description">
-                  Use at least 8 characters, including uppercase and lowercase letters and a number.
+                  Use at least 6 characters, including uppercase and lowercase letters and a number.
                 </p>
                 <label className="settings-field">
                   <span>New password</span>
@@ -2439,7 +2959,7 @@ function ProfileSettings({
                     autoComplete="new-password"
                     aria-describedby="profile-password-requirements"
                     autoFocus
-                    minLength={8}
+                    minLength={6}
                     onChange={(event) => setNewPassword(event.target.value)}
                     required
                     type="password"
@@ -2451,7 +2971,7 @@ function ProfileSettings({
                   <span>Confirm new password</span>
                   <input
                     autoComplete="new-password"
-                    minLength={8}
+                    minLength={6}
                     onChange={(event) => setPasswordConfirm(event.target.value)}
                     required
                     type="password"
@@ -2478,6 +2998,22 @@ function ProfileSettings({
           </>
         )}
       </dialog>
+
+      <section className="settings-panel">
+        <div className="settings-panel-heading">
+          <h3>Passkeys</h3>
+          <p>Use your device or password manager to log in without a password.</p>
+        </div>
+        <PrimaryCTA
+          arrow={false}
+          className="settings-button"
+          disabled={Boolean(busy)}
+          onClick={() => void addPasskey()}
+          variant="secondary"
+        >
+          {busy === "passkey" ? "Adding passkey..." : "Add passkey"}
+        </PrimaryCTA>
+      </section>
 
       <section className="settings-panel">
         <div className="settings-panel-heading">
@@ -2835,10 +3371,6 @@ function DangerSettings({
           {busy ? "Deleting account..." : "Delete my account"}
         </PrimaryCTA>
       </section>
-      <p className="settings-footnote">
-        Account deletion requires the deployed <code>delete-account</code>{" "}
-        Supabase function. If it is unavailable, no account changes are made.
-      </p>
     </div>
   );
 }

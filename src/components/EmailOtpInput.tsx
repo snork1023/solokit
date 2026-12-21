@@ -1,9 +1,10 @@
-import { useRef, type ClipboardEvent, type KeyboardEvent, type ReactElement } from "react";
+import { useEffect, useRef, type ClipboardEvent, type KeyboardEvent, type ReactElement } from "react";
 
 type EmailOtpInputProps = {
   disabled?: boolean;
   onChange: (value: string) => void;
   onComplete: (value: string) => void;
+  status?: "idle" | "error" | "success";
   value: string;
 };
 
@@ -11,9 +12,14 @@ export default function EmailOtpInput({
   disabled = false,
   onChange,
   onComplete,
+  status = "idle",
   value,
 }: EmailOtpInputProps): ReactElement {
   const inputs = useRef<Array<HTMLInputElement | null>>([]);
+
+  useEffect(() => {
+    if (status === "error" && !disabled) inputs.current[0]?.focus();
+  }, [status, disabled]);
 
   function updateFrom(index: number, input: string): void {
     const digits = input.replace(/\D/g, "");
@@ -46,16 +52,13 @@ export default function EmailOtpInput({
     } else if (event.key === "ArrowRight" && index < 5) {
       event.preventDefault();
       inputs.current[index + 1]?.focus();
-    } else if (
-      event.key === "Backspace" &&
-      !value[index] &&
-      index > 0
-    ) {
+    } else if (event.key === "Backspace") {
       event.preventDefault();
-      inputs.current[index - 1]?.focus();
       const next = value.padEnd(6, " ").split("");
-      next[index - 1] = " ";
+      const deleteIndex = next[index]?.trim() || index === 0 ? index : index - 1;
+      next[deleteIndex] = " ";
       onChange(next.join(""));
+      inputs.current[Math.max(index - 1, 0)]?.focus();
     }
   }
 
@@ -66,10 +69,11 @@ export default function EmailOtpInput({
 
   return (
     <fieldset className="email-otp-fieldset">
-      <div aria-label="Verification code digits" className="email-otp-inputs" role="group">
+      <div aria-label="Verification code digits" className={`email-otp-inputs is-${status}`} role="group">
         {Array.from({ length: 6 }, (_, index) => (
           <input
             aria-label={`Digit ${index + 1} of 6`}
+            aria-invalid={status === "error" || undefined}
             autoComplete={index === 0 ? "one-time-code" : "off"}
             autoFocus={index === 0}
             disabled={disabled}
@@ -77,6 +81,7 @@ export default function EmailOtpInput({
             key={index}
             maxLength={6}
             onChange={(event) => updateFrom(index, event.target.value)}
+            onFocus={(event) => event.currentTarget.select()}
             onKeyDown={(event) => handleKeyDown(event, index)}
             onPaste={(event) => handlePaste(event, index)}
             pattern="[0-9]*"
@@ -88,6 +93,12 @@ export default function EmailOtpInput({
             value={value[index]?.trim() ?? ""}
           />
         ))}
+        {status === "success" && (
+          <span aria-live="polite" className="email-otp-success" role="status">
+            <span aria-hidden="true">&#10003;</span>
+            <span className="sr-only">Code verified</span>
+          </span>
+        )}
       </div>
     </fieldset>
   );
