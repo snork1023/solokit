@@ -8,6 +8,8 @@ export type Database = {
           avatar_url: string | null;
           account_setup_completed: boolean;
           onboarding_completed: boolean;
+          terms_version: string | null;
+          terms_accepted_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -15,14 +17,12 @@ export type Database = {
           id: string;
           display_name?: string | null;
           avatar_url?: string | null;
-          account_setup_completed?: boolean;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           display_name?: string | null;
           avatar_url?: string | null;
-          account_setup_completed?: boolean;
           updated_at?: string;
         };
         Relationships: [];

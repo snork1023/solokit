@@ -23,10 +23,14 @@ create table if not exists public.profiles (
   ),
   avatar_url text,
   onboarding_completed boolean not null default false,
+  terms_version text,
+  terms_accepted_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
+alter table public.profiles add column if not exists terms_version text;
+alter table public.profiles add column if not exists terms_accepted_at timestamptz;
 alter table public.profiles add column if not exists account_setup_completed boolean;
 update public.profiles set account_setup_completed = true where account_setup_completed is null;
 alter table public.profiles alter column account_setup_completed set default false;
@@ -55,9 +59,8 @@ grant select on public.profiles to authenticated;
 revoke insert, update on public.profiles from public, anon, authenticated;
 revoke insert (onboarding_completed), update (onboarding_completed) on public.profiles from public, anon, authenticated;
 grant insert (id, display_name, avatar_url) on public.profiles to authenticated;
-grant update (display_name, avatar_url, account_setup_completed, updated_at) on public.profiles to authenticated;
-grant select on public.profiles to service_role;
-grant update (display_name, onboarding_completed, updated_at) on public.profiles to service_role;
+grant update (display_name, avatar_url, updated_at) on public.profiles to authenticated;
+grant select, update on public.profiles to service_role;
 
 create table if not exists public.onboarding_attempt_limits (
   user_id uuid primary key references auth.users (id) on delete cascade,
@@ -93,6 +96,47 @@ $$;
 revoke all on function public.consume_onboarding_attempt(uuid) from public, anon, authenticated;
 grant execute on function public.consume_onboarding_attempt(uuid) to service_role;
 
+create or replace function public.complete_account_setup(target_user_id uuid, accepted_terms_version text)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  has_email_identity boolean;
+  encrypted_password text;
+begin
+  if accepted_terms_version is null or length(trim(accepted_terms_version)) = 0 or length(accepted_terms_version) > 50 then
+    return 'invalid_terms';
+  end if;
+
+  select exists (
+    select 1
+    from auth.identities
+    where user_id = target_user_id and provider = 'email'
+  ), users.encrypted_password
+  into has_email_identity, encrypted_password
+  from auth.users as users
+  where users.id = target_user_id;
+
+  if not found then return 'unavailable'; end if;
+  if has_email_identity and coalesce(encrypted_password, '') = '' then return 'password_required'; end if;
+
+  update public.profiles
+  set account_setup_completed = true,
+      terms_version = accepted_terms_version,
+      terms_accepted_at = now(),
+      updated_at = now()
+  where id = target_user_id and onboarding_completed = false;
+
+  if found then return 'completed'; end if;
+  return 'already_complete';
+end;
+$$;
+
+revoke all on function public.complete_account_setup(uuid, text) from public, anon, authenticated;
+grant execute on function public.complete_account_setup(uuid, text) to service_role;
+
 create or replace function public.record_onboarding_decision(target_user_id uuid, eligible boolean, target_display_name text)
 returns text
 language plpgsql
@@ -116,11 +160,18 @@ begin
 
   update public.profiles
   set display_name = target_display_name,
-      account_setup_completed = true,
       onboarding_completed = true,
       updated_at = now()
-  where id = target_user_id and onboarding_completed = false;
+  where id = target_user_id
+    and onboarding_completed = false
+    and account_setup_completed = true;
   if found then return 'completed'; end if;
+  if exists (
+    select 1 from public.profiles
+    where id = target_user_id and account_setup_completed = false
+  ) then
+    return 'setup_required';
+  end if;
   return 'already_complete';
 end;
 $$;
@@ -205,9 +256,12 @@ create policy "system_status_public_select"
   to anon, authenticated
   using (true);
 
-insert into storage.buckets (id, name, public)
-values ('avatars', 'avatars', true)
-on conflict (id) do update set public = true;
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('avatars', 'avatars', true, 2097152, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do update
+set public = true,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "avatars_public_select" on storage.objects;
 create policy "avatars_public_select"
@@ -223,7 +277,7 @@ create policy "avatars_user_insert"
   to authenticated
   with check (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
   );
 
 drop policy if exists "avatars_user_update" on storage.objects;
@@ -233,11 +287,11 @@ create policy "avatars_user_update"
   to authenticated
   using (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
   )
   with check (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
   );
 
 drop policy if exists "avatars_user_delete" on storage.objects;
@@ -247,5 +301,5 @@ create policy "avatars_user_delete"
   to authenticated
   using (
     bucket_id = 'avatars'
-    and (storage.foldername(name))[1] = (select auth.uid()::text)
+    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
   );

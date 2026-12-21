@@ -39,6 +39,7 @@ type AppearanceSettings = {
 
 const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 const MAX_DISPLAY_NAME_LENGTH = 20;
+const ACCEPTED_TERMS_VERSION = "2026-12-21";
 const LAST_PROVIDER_KEY = "solokit-last-sign-in-method";
 const PENDING_GITHUB_KEY = "solokit-pending-github-sign-in";
 const UNDERAGE_DELETION_KEY = "solokit-underage-account-deleted";
@@ -577,6 +578,11 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
   const [awaitingLoginOtp, setAwaitingLoginOtp] = useState(false);
   const [otpStatus, setOtpStatus] = useState<"idle" | "error" | "success">("idle");
   const [profileRetryUser, setProfileRetryUser] = useState<User | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState<{
+    challengeId: string;
+    factorId: string;
+  } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
   const [resendCaptchaRequested, setResendCaptchaRequested] = useState(false);
   const [emailOtp, setEmailOtp] = useState("");
   const [recoveryOtp, setRecoveryOtp] = useState("");
@@ -889,6 +895,45 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
 
   async function continueWithUser(user: User): Promise<void> {
     setProfileRetryUser(user);
+    const { data: assurance, error: assuranceError } =
+      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError) throw assuranceError;
+    if (assurance.nextLevel === "aal2" && assurance.currentLevel !== "aal2") {
+      const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
+      if (factorsError) throw factorsError;
+      const factor = factors.totp.find((item) => item.status === "verified");
+      if (!factor) throw new Error("A verified authenticator factor is required to continue.");
+      const { data: challenge, error: challengeError } =
+        await supabase.auth.mfa.challenge({ factorId: factor.id });
+      if (challengeError) throw challengeError;
+      setMfaChallenge({ challengeId: challenge.id, factorId: factor.id });
+      setMfaCode("");
+      setProfileRetryUser(null);
+      setAwaitingLoginOtp(false);
+      return;
+    }
+    setProfileRetryUser(null);
+    navigate("/auth?mode=onboarding", { replace: true });
+  }
+
+  async function verifyLoginMfa(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    if (!mfaChallenge) return;
+    setBusy(true);
+    setError("");
+    const { error: verifyError } = await supabase.auth.mfa.verify({
+      challengeId: mfaChallenge.challengeId,
+      factorId: mfaChallenge.factorId,
+      code: mfaCode.replace(/\s/g, ""),
+    });
+    if (verifyError) {
+      setBusy(false);
+      setError(verifyError.message);
+      return;
+    }
+    setMfaChallenge(null);
+    setMfaCode("");
+    setBusy(false);
     navigate("/auth?mode=onboarding", { replace: true });
   }
 
@@ -1159,6 +1204,8 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                   ? "Password updated"
                   : profileRetryUser
                     ? "Continue to your account"
+                  : mfaChallenge
+                    ? "Verify your identity"
                   : awaitingLoginOtp
                     ? "Check your email"
                     : passwordLogin
@@ -1177,6 +1224,8 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                   ? "Your password has been changed."
                   : profileRetryUser
                     ? "We couldn't load your account details."
+                  : mfaChallenge
+                    ? "Enter the code from your authenticator app."
                   : awaitingLoginOtp
                     ? isSignup ? (
                         <>
@@ -1193,6 +1242,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
         </p>
 
         {!profileRetryUser &&
+          !mfaChallenge &&
           !awaitingLoginOtp &&
           (isSignup || passwordLogin) &&
           recoveryStep === null && (
@@ -1247,6 +1297,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
         )}
 
         {!profileRetryUser &&
+          !mfaChallenge &&
           !awaitingLoginOtp &&
           (isSignup || passwordLogin) &&
           recoveryStep === null && (
@@ -1274,6 +1325,32 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               {busy ? "Loading..." : "Try again"}
             </PrimaryCTA>
           </div>
+        ) : mfaChallenge ? (
+          <form className="settings-form" onSubmit={(event) => void verifyLoginMfa(event)}>
+            <label className="settings-field">
+              <span>Authenticator code</span>
+              <input
+                autoComplete="one-time-code"
+                autoFocus
+                inputMode="numeric"
+                maxLength={8}
+                onChange={(event) => setMfaCode(event.target.value.replace(/\s/g, ""))}
+                pattern="[0-9]{6,8}"
+                required
+                value={mfaCode}
+              />
+            </label>
+            <StatusMessage error={error} />
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button account-submit"
+              disabled={busy}
+              type="submit"
+              variant="primary"
+            >
+              {busy ? "Verifying..." : "Continue"}
+            </PrimaryCTA>
+          </form>
         ) : awaitingLoginOtp ? (
           <form
             className="settings-form account-otp-form"
@@ -1596,7 +1673,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
           </form>
         )}
 
-        {!profileRetryUser && !awaitingLoginOtp &&
+        {!profileRetryUser && !mfaChallenge && !awaitingLoginOtp &&
           recoveryStep === null && (isSignup || passwordLogin) && (
           <p className="account-switch">
             {isSignup ? "Already have an account? " : "Don't have an account? "}
@@ -1607,6 +1684,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
         )}
 
         {recoveryStep === null &&
+          !mfaChallenge &&
           !awaitingLoginOtp && (
           <p className="account-legal">
             By continuing, you agree to our{" "}
@@ -1639,6 +1717,7 @@ export function ResetPasswordPage(): ReactElement {
         );
         const isRecoveryLink = hashParams.get("type") === "recovery";
         let expectedAccessToken: string | null = null;
+        let expectedRefreshToken: string | null = null;
 
         if (tokenHash) {
           const { data, error: verifyError } = await supabase.auth.verifyOtp({
@@ -1647,9 +1726,11 @@ export function ResetPasswordPage(): ReactElement {
           });
           if (verifyError) throw verifyError;
           expectedAccessToken = data.session?.access_token ?? null;
+          expectedRefreshToken = data.session?.refresh_token ?? null;
         } else if (isRecoveryLink) {
           expectedAccessToken = hashParams.get("access_token");
-          if (!expectedAccessToken || !hashParams.get("refresh_token")) {
+          expectedRefreshToken = hashParams.get("refresh_token");
+          if (!expectedAccessToken || !expectedRefreshToken) {
             throw new Error(
               "This password reset link is invalid or has expired. Request a new one to continue.",
             );
@@ -1665,7 +1746,9 @@ export function ResetPasswordPage(): ReactElement {
         if (
           !data.session ||
           !expectedAccessToken ||
-          data.session.access_token !== expectedAccessToken
+          !expectedRefreshToken ||
+          data.session.access_token !== expectedAccessToken ||
+          data.session.refresh_token !== expectedRefreshToken
         ) {
           throw new Error(
             "This password reset link is invalid or has expired. Request a new one to continue.",
@@ -1928,13 +2011,20 @@ function OnboardingPage(): ReactElement {
         const { error: updatePasswordError } = await supabase.auth.updateUser({ password });
         if (updatePasswordError) throw updatePasswordError;
       }
-      const { data: updatedProfile, error: profileError } = await supabase
-        .from("profiles")
-        .update({ account_setup_completed: true })
-        .eq("id", user.id)
-        .select("*")
-        .single();
-      if (profileError) throw profileError;
+      const { data: setupResult, error: setupError } = await supabase.functions.invoke<{ status: "completed" }>(
+        "complete-account-setup",
+        {
+          body: {
+            acceptedTerms: true,
+            termsVersion: ACCEPTED_TERMS_VERSION,
+          },
+        },
+      );
+      if (setupError) throw setupError;
+      if (setupResult?.status !== "completed") {
+        throw new Error("Account setup could not be confirmed. Try again.");
+      }
+      const updatedProfile = await loadOrCreateProfile(user);
       setPassword("");
       setShowPassword(false);
       setProfile(updatedProfile);
@@ -2523,8 +2613,21 @@ function ProfileSettings({
     setMessage("Your profile photo has been updated.");
   }
 
+  async function requireRecentMfa(): Promise<boolean> {
+    const { data: assurance, error: assuranceError } =
+      await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError) {
+      setError(assuranceError.message);
+      return false;
+    }
+    if (assurance.currentLevel === "aal2" || assurance.nextLevel !== "aal2") return true;
+    setError("Verify your authenticator by signing out and signing in again before changing account security.");
+    return false;
+  }
+
   async function requestEmailChange(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!await requireRecentMfa()) return;
     setBusy("email");
     setError("");
     setMessage("");
@@ -2543,6 +2646,7 @@ function ProfileSettings({
 
   async function updatePassword(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (!await requireRecentMfa()) return;
     const passwordError = getPasswordError(newPassword);
     if (passwordError) {
       setError(passwordError);
@@ -2587,6 +2691,7 @@ function ProfileSettings({
   }
 
   async function addPasskey(): Promise<void> {
+    if (!await requireRecentMfa()) return;
     setBusy("passkey");
     setError("");
     setMessage("");
@@ -2606,6 +2711,7 @@ function ProfileSettings({
   }
 
   async function linkProvider(provider: "github"): Promise<void> {
+    if (!await requireRecentMfa()) return;
     setBusy(`link-${provider}`);
     setError("");
     setMessage("");
@@ -2627,6 +2733,7 @@ function ProfileSettings({
   }
 
   async function unlinkProvider(identity: UserIdentity): Promise<void> {
+    if (!await requireRecentMfa()) return;
     if (identities.length <= 1) {
       setError("Add another sign-in method before disconnecting this one.");
       return;
@@ -2660,6 +2767,7 @@ function ProfileSettings({
   }
 
   async function beginTwoFactorSetup(): Promise<void> {
+    if (totpFactors.length > 0 && !await requireRecentMfa()) return;
     setBusy("mfa");
     setError("");
     setMessage("");
@@ -2711,6 +2819,7 @@ function ProfileSettings({
   }
 
   async function removeTwoFactor(factorId: string): Promise<void> {
+    if (!await requireRecentMfa()) return;
     setBusy("remove-mfa");
     setError("");
     const { error: unenrollError } = await supabase.auth.mfa.unenroll({
