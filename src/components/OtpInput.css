@@ -1,0 +1,199 @@
+.otp {
+  --otp-slot: #202024;
+  --otp-border: color-mix(in srgb, var(--otp-ink) 5%, transparent);
+  --otp-ink: #f5f5f5;
+  --otp-accent: #76dcb4;
+  --otp-danger: #ff8585;
+
+  width: 289px; /* 6 x 44px slots + 5 x 5px gaps */
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 auto; /* centers the component */
+  padding: 0;
+  border: 0;
+}
+
+.otp:disabled {
+  opacity: 0.5;
+}
+
+.otp-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+/* Invisible, but still receives typing, paste and SMS/email autofill. */
+.otp-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  font-size: 16px; /* stops iOS zooming on focus */
+  cursor: text;
+}
+
+.otp-input:disabled {
+  cursor: not-allowed;
+}
+
+.otp-slots {
+  display: flex;
+  gap: 5px;
+  transition: gap 340ms ease, opacity 200ms ease 200ms;
+}
+
+.otp-slot {
+  position: relative;
+  display: grid;
+  flex: 1;
+  place-items: center;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--otp-slot);
+  box-shadow: inset 0 0 0 1px var(--otp-border);
+  color: var(--otp-ink);
+  font-size: 22px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 140ms ease, color 100ms ease, border-radius 340ms ease, box-shadow 140ms ease;
+}
+
+/* Placeholder dash */
+.otp-slot::before {
+  content: "";
+  position: absolute;
+  width: 22%;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--otp-ink);
+  opacity: 0.45;
+}
+
+.otp-slot.is-filled::before,
+.otp:focus-within .otp-slot.is-active::before {
+  opacity: 0;
+}
+
+.otp:focus-within .otp-slot.is-active {
+  background: color-mix(in srgb, var(--otp-ink) 11%, var(--otp-slot));
+  box-shadow: inset 0 0 0 2px var(--otp-ink);
+}
+
+/* Caret */
+.otp:focus-within .otp-slot.is-active::after {
+  content: "";
+  position: absolute;
+  width: 1.5px;
+  height: 44%;
+  background: var(--otp-ink);
+  animation: otp-blink 1s steps(1) infinite;
+}
+
+.otp-digit {
+  opacity: 0;
+  transform: translateY(8px);
+  transition:
+    opacity 200ms ease var(--otp-delay),
+    transform 300ms cubic-bezier(0.34, 1.45, 0.64, 1) var(--otp-delay);
+}
+
+.otp-slot.is-filled .otp-digit {
+  opacity: 1;
+  transform: none;
+}
+
+/* Error */
+.otp.is-error .otp-slots {
+  animation: otp-shake 280ms ease-in-out;
+}
+
+.otp.is-error .otp-slot {
+  background-color: color-mix(in srgb, var(--otp-danger) 12%, var(--otp-slot));
+  box-shadow: inset 0 0 0 1px var(--otp-danger);
+  color: var(--otp-danger);
+}
+
+/* Success: slots close up, then the check appears */
+.otp.is-success .otp-slots {
+  gap: 0;
+  opacity: 0;
+}
+
+.otp.is-success .otp-slot {
+  border-radius: 0;
+}
+
+.otp.is-success .otp-digit {
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.otp-success {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--otp-accent) 9%, var(--otp-slot));
+  box-shadow: inset 0 0 0 1px var(--otp-accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+.otp-success svg {
+  width: 28px;
+  fill: none;
+  stroke: var(--otp-accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: translateY(6px) scale(0.85);
+  transition: transform 360ms cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+.otp.is-success .otp-success {
+  opacity: 1;
+  transition-delay: 220ms;
+}
+
+.otp.is-success .otp-success svg {
+  transform: none;
+  transition-delay: 220ms;
+}
+
+.otp-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@keyframes otp-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes otp-shake {
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(3px); }
+  60% { transform: translateX(-2px); }
+  80% { transform: translateX(1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .otp *,
+  .otp *::before,
+  .otp *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -19,21 +19,11 @@ import PrimaryCTA from "./components/PrimaryCTA";
 import SiteDock from "./components/SiteDock";
 import ToastHost from "./components/ToastHost";
 
-const AccountPage = lazy(() =>
-  import("./pages/AccountPages").then(({ AccountPage: page }) => ({
-    default: page,
-  })),
-);
+const AccountPage = lazy(() => import("./pages/auth/AuthRoutes"));
 const ResetPasswordPage = lazy(() =>
-  import("./pages/AccountPages").then(({ ResetPasswordPage: page }) => ({
-    default: page,
-  })),
+  import("./pages/auth/ResetPassword").then(({ ResetLink }) => ({ default: ResetLink })),
 );
-const SettingsPage = lazy(() =>
-  import("./pages/AccountPages").then(({ SettingsPage: page }) => ({
-    default: page,
-  })),
-);
+const SettingsPage = lazy(() => import("./pages/settings/settings"));
 
 type GuideCategory = {
   slug: string;
@@ -329,7 +319,8 @@ function SiteFooter(): ReactElement {
 
 function SiteLayout({ children }: { children: ReactElement }): ReactElement {
   const { pathname } = useLocation();
-  const isAccountPage = pathname === "/auth" || pathname === "/account";
+  const isAccountPage =
+    pathname === "/auth" || pathname.startsWith("/auth/") || pathname === "/account";
 
   useEffect(() => {
     if (!isAccountPage) return;
@@ -840,7 +831,7 @@ function PricingPage(): ReactElement {
             <li>Private and commercial app license</li>
             <li>Unlimited AI messages, subject to rate limits</li>
           </ul>
-          <PrimaryCTA to="/auth?mode=signup">
+          <PrimaryCTA to="/auth/signup">
             Get SoloKit Pro
           </PrimaryCTA>
         </article>
@@ -1056,8 +1047,9 @@ function NotFoundPage(): ReactElement {
 
 function RouteLoading(): ReactElement {
   const { pathname, search } = useLocation();
-  if (pathname === "/auth") {
-    const requestedMode = new URLSearchParams(search).get("mode");
+  if (pathname === "/auth" || pathname.startsWith("/auth/")) {
+    // "?mode=" is still read for old links and the GitHub sign-in callback.
+    const requestedMode = pathname.split("/")[2] ?? new URLSearchParams(search).get("mode");
     if (requestedMode === "onboarding") {
       return <AccountLoadingSkeleton label="Loading account setup..." mode="onboarding" variant="auth" />;
     }
@@ -1097,7 +1089,7 @@ function AppRouter(): ReactElement {
           <Route path="/guides" element={<Navigate replace to="/docs" />} />
           <Route path="/guides/:slug" element={<Navigate replace to="/docs" />} />
           <Route
-            path="/auth"
+            path="/auth/*"
             element={
               <Suspense fallback={<RouteLoading />}>
                 <AccountPage />
@@ -1113,7 +1105,7 @@ function AppRouter(): ReactElement {
               </Suspense>
             }
           />
-          <Route path="/onboarding" element={<Navigate replace to="/auth?mode=onboarding" />} />
+          <Route path="/onboarding" element={<Navigate replace to="/auth/onboarding" />} />
           <Route
             path="/settings/*"
             element={

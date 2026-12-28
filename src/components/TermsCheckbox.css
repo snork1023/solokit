@@ -1,0 +1,118 @@
+
+.terms-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.45em;
+  font: inherit;
+}
+
+/* Larger invisible hit area */
+.checkbox-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0.3em;
+  margin: -0.3em;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.checkbox-control input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+/* Visible checkbox */
+.custom-check {
+  width: 0.95em;
+  height: 0.95em;
+  display: grid;
+  place-items: center;
+
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 0.28em;
+  color: var(--canvas);
+
+  transition:
+    background 130ms ease,
+    border-color 130ms ease,
+    transform 160ms cubic-bezier(.2, .8, .2, 1),
+    box-shadow 130ms ease;
+}
+
+/* Animated checkmark */
+.custom-check svg {
+  width: 78%;
+  height: 78%;
+  overflow: visible;
+}
+
+.custom-check path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  transition: stroke-dashoffset 180ms cubic-bezier(.4, 0, .2, 1);
+}
+
+/* Checked */
+.checkbox-control input:checked + .custom-check {
+  background: var(--accent);
+  border-color: var(--accent);
+  transform: scale(1.06);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.checkbox-control input:checked + .custom-check path {
+  stroke-dashoffset: 0;
+}
+
+/* Press feedback */
+.checkbox-control:active .custom-check {
+  transform: scale(0.9);
+}
+
+.checkbox-control input:checked + .custom-check:active {
+  transform: scale(0.96);
+}
+
+/* Hover */
+.checkbox-control:hover .custom-check {
+  border-color: var(--accent);
+}
+
+/* Keyboard accessibility */
+.checkbox-control input:focus-visible + .custom-check {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Text */
+.terms-text {
+  font: inherit;
+  font-size: 0.8em;
+  line-height: 1.4;
+  color: var(--muted);
+  user-select: text;
+}
+
+.terms-text a {
+  color: var(--accent-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.terms-text a:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .custom-check,
+  .custom-check path {
+    transition: none;
+  }
+}

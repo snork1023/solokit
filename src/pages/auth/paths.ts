@@ -1,0 +1,16 @@
+export const AUTH_PATHS = {
+  login: "/auth/login",
+  loginPassword: "/auth/login/password",
+  loginCode: "/auth/login/code",
+  loginVerify: "/auth/login/verify",
+  signup: "/auth/signup",
+  signupVerify: "/auth/signup/verify",
+  reset: "/auth/reset",
+  resetVerify: "/auth/reset/verify",
+  resetPassword: "/auth/reset/password",
+  resetDone: "/auth/reset/done",
+  mfa: "/auth/mfa",
+  onboarding: "/auth/onboarding",
+  onboardingSecurity: "/auth/onboarding/security",
+  onboardingProfile: "/auth/onboarding/profile",
+} as const;

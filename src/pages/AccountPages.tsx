@@ -13,15 +13,14 @@ import {
   NavLink,
   useLocation,
   useNavigate,
-  useSearchParams,
 } from "react-router-dom";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { ChevronDown, Eye, KeyRound, Mail, Pencil, Slash } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { AuthError, User, UserIdentity } from "@supabase/supabase-js";
 import AccountLoadingSkeleton, { AccountAuthFormSkeleton } from "../components/AccountLoadingSkeleton";
-import AccountDocsAnimation from "../components/AccountDocsAnimation";
-import EmailOtpInput from "../components/EmailOtpInput";
+import AuthAnimation from "../components/AuthAnimation";
+import OtpInput from "../components/OtpInput";
 import PrimaryCTA from "../components/PrimaryCTA";
 import Switch from "../components/Switch";
 import { supabase } from "../lib/supabase";
@@ -533,17 +532,57 @@ function AccountShell({ children }: { children: ReactNode }): ReactElement {
           {children}
         </div>
       </div>
-      <AccountDocsAnimation />
+      <AuthAnimation />
     </main>
   );
 }
 
+const AUTH_PATHS = {
+  login: "/auth/login",
+  loginPassword: "/auth/login/password",
+  loginCode: "/auth/login/code",
+  loginVerify: "/auth/login/verify",
+  signup: "/auth/signup",
+  signupVerify: "/auth/signup/verify",
+  reset: "/auth/reset",
+  resetVerify: "/auth/reset/verify",
+  resetPassword: "/auth/reset/password",
+  resetDone: "/auth/reset/done",
+  mfa: "/auth/mfa",
+  onboarding: "/auth/onboarding",
+  onboardingSecurity: "/auth/onboarding/security",
+  onboardingProfile: "/auth/onboarding/profile",
+} as const;
+
+const KNOWN_AUTH_PATHS = new Set<string>(Object.values(AUTH_PATHS));
+
+// Maps the old ?mode= URLs (and anything unknown) to a real path. The other
+// query params and the hash are kept because Supabase returns OAuth data there.
+function getLegacyAuthRedirect(search: string, hash: string): string {
+  const params = new URLSearchParams(search);
+  const mode = params.get("mode");
+  params.delete("mode");
+  const pathname =
+    mode === "signup"
+      ? AUTH_PATHS.signup
+      : mode === "onboarding"
+        ? AUTH_PATHS.onboarding
+        : AUTH_PATHS.login;
+  const query = params.toString();
+  return `${pathname}${query ? `?${query}` : ""}${hash}`;
+}
+
 function AccountPage(): ReactElement {
-  const [searchParams] = useSearchParams();
+  const location = useLocation();
   const reduceMotion = useReducedMotion();
-  const mode = searchParams.get("mode");
-  const isSignup = mode === "signup";
-  const isOnboarding = mode === "onboarding";
+  const path = location.pathname.replace(/\/+$/, "");
+
+  if (!KNOWN_AUTH_PATHS.has(path)) {
+    return <Navigate replace to={getLegacyAuthRedirect(location.search, location.hash)} />;
+  }
+
+  const isOnboarding = path.startsWith(AUTH_PATHS.onboarding);
+  const isSignup = path.startsWith(AUTH_PATHS.signup);
   return (
     <AccountShell>
       <AnimatePresence initial={false} mode="wait">
@@ -554,15 +593,19 @@ function AccountPage(): ReactElement {
           key={isOnboarding ? "onboarding" : isSignup ? "signup" : "login"}
           transition={{ duration: reduceMotion ? 0 : 0.12 }}
         >
-          {isOnboarding ? <OnboardingPage /> : <AccountForm isSignup={isSignup} />}
+          {/* path is a prop so the form that is fading out keeps its own screen */}
+          {isOnboarding ? <OnboardingPage /> : <AccountForm isSignup={isSignup} path={path} />}
         </motion.div>
       </AnimatePresence>
     </AccountShell>
   );
 }
 
-function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
+function AccountForm({ isSignup, path }: { isSignup: boolean; path: string }): ReactElement {
   const navigate = useNavigate();
+  // useNavigate() changes identity when the path changes, so effects that must
+  // run only once read it from a ref.
+  const navigateRef = useRef(navigate);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [lastProvider, setLastProvider] = useState<ProviderMethod | null>(readLastProvider);
@@ -572,10 +615,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaTheme, setCaptchaTheme] =
     useState<TurnstileTheme>(getTurnstileTheme);
-  const [passwordLogin, setPasswordLogin] = useState(!isSignup);
-  const [passwordStep, setPasswordStep] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [awaitingLoginOtp, setAwaitingLoginOtp] = useState(false);
   const [otpStatus, setOtpStatus] = useState<"idle" | "error" | "success">("idle");
   const [profileRetryUser, setProfileRetryUser] = useState<User | null>(null);
   const [mfaChallenge, setMfaChallenge] = useState<{
@@ -586,9 +626,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
   const [resendCaptchaRequested, setResendCaptchaRequested] = useState(false);
   const [emailOtp, setEmailOtp] = useState("");
   const [recoveryOtp, setRecoveryOtp] = useState("");
-  const [recoveryStep, setRecoveryStep] = useState<
-    "email" | "otp" | "password" | "done" | null
-  >(null);
+  const [recoveryVerified, setRecoveryVerified] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -596,6 +634,24 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
   const turnstileRef = useRef<TurnstileInstance | null>(null);
   const otpVerificationInProgress = useRef(false);
   const recoveryOtpVerificationInProgress = useRef(false);
+
+  // The URL is the only source of truth for which screen is showing.
+  const passwordStep = path === AUTH_PATHS.loginPassword;
+  const awaitingLoginOtp =
+    path === AUTH_PATHS.loginVerify || path === AUTH_PATHS.signupVerify;
+  const passwordLogin =
+    !isSignup && path !== AUTH_PATHS.loginCode && path !== AUTH_PATHS.loginVerify;
+  const recoveryStep =
+    path === AUTH_PATHS.reset
+      ? "email"
+      : path === AUTH_PATHS.resetVerify
+        ? "otp"
+        : path === AUTH_PATHS.resetPassword
+          ? "password"
+          : path === AUTH_PATHS.resetDone
+            ? "done"
+            : null;
+  const onMfaStep = path === AUTH_PATHS.mfa;
 
   function rememberProvider(method: ProviderMethod | null): void {
     setLastProvider(method);
@@ -656,51 +712,28 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
 
   function beginPasswordReset(): void {
     resetCaptcha();
-    setAwaitingLoginOtp(false);
-    setPasswordLogin(true);
-    setPasswordStep(true);
-    setEmailOtp("");
-    setOtpStatus("idle");
-    setResendCaptchaRequested(false);
-    setPassword("");
-    setShowPassword(false);
+    setRecoveryVerified(false);
     setPasswordConfirmation("");
-    setRecoveryStep("email");
-    setError("");
-    setMessage("");
+    navigate(AUTH_PATHS.reset);
   }
 
-  function changeLoginMethod(usePassword: boolean): void {
-    setPasswordLogin(usePassword);
-    setPasswordStep(usePassword && awaitingLoginOtp);
-    setAwaitingLoginOtp(false);
+  function changeEmail(): void {
+    resetCaptcha();
+    navigate(isSignup ? AUTH_PATHS.signup : AUTH_PATHS.loginCode);
+  }
+
+  // Clears per-screen input on every path change, including browser back/forward.
+  useEffect(() => {
     setPassword("");
+    setPasswordConfirmation("");
     setShowPassword(false);
     setEmailOtp("");
+    setRecoveryOtp("");
     setOtpStatus("idle");
     setResendCaptchaRequested(false);
     setError("");
     setMessage("");
-    resetCaptcha();
-  }
-
-  function goBack(): void {
-    if (recoveryStep === "email" || recoveryStep === "otp") {
-      setRecoveryStep(recoveryStep === "otp" ? "email" : null);
-      setRecoveryOtp("");
-      setOtpStatus("idle");
-      setResendCaptchaRequested(false);
-      setError("");
-      setMessage("");
-      resetCaptcha();
-      return;
-    }
-    if (awaitingLoginOtp) {
-      changeLoginMethod(false);
-      return;
-    }
-    changeLoginMethod(true);
-  }
+  }, [path]);
 
   useEffect(() => {
     let active = true;
@@ -714,8 +747,11 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
         }
         const githubCallback = consumePendingGithub();
         if (!data.user) return;
-        if (githubCallback) rememberProvider("github");
-        navigate("/auth?mode=onboarding", { replace: true });
+        if (githubCallback) {
+          setLastProvider("github");
+          saveLastProvider("github");
+        }
+        navigateRef.current(AUTH_PATHS.onboarding, { replace: true });
       } catch (caughtError) {
         if (active) {
           setError(
@@ -733,7 +769,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
     return () => {
       active = false;
     };
-  }, [navigate]);
+  }, []);
 
   useEffect(() => {
     function syncLastProvider(event: StorageEvent): void {
@@ -781,7 +817,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
     setError("");
     setMessage("");
     if (!passwordStep) {
-      setPasswordStep(true);
+      navigate(AUTH_PATHS.loginPassword);
       return;
     }
 
@@ -824,10 +860,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
         { captchaToken: token },
       );
       if (resetError) throw resetError;
-      setRecoveryOtp("");
-      setOtpStatus("idle");
-      setRecoveryStep("otp");
-      setResendCaptchaRequested(false);
+      navigate(AUTH_PATHS.resetVerify);
       setResendCooldown(60);
       setMessage(
         "If an account exists for this email, a recovery code is on its way.",
@@ -852,6 +885,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
     const token = requireCaptchaToken();
     if (!token) return;
 
+    const verifyPath = isSignup ? AUTH_PATHS.signupVerify : AUTH_PATHS.loginVerify;
     setBusy(true);
     try {
       const { error: otpError } = await supabase.auth.signInWithOtp({
@@ -862,19 +896,13 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
         },
       });
       if (otpError && !isSignup && isMissingAccountOtpError(otpError)) {
-        setEmailOtp("");
-        setOtpStatus("idle");
-        setAwaitingLoginOtp(true);
-        setResendCaptchaRequested(false);
+        navigate(verifyPath);
         setResendCooldown(60);
         setMessage("If an account exists for this email, a sign-in code is on its way.");
         return;
       }
       if (otpError) throw otpError;
-      setEmailOtp("");
-      setOtpStatus("idle");
-      setAwaitingLoginOtp(true);
-      setResendCaptchaRequested(false);
+      navigate(verifyPath);
       setResendCooldown(60);
       setMessage(
         isSignup
@@ -909,11 +937,11 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
       setMfaChallenge({ challengeId: challenge.id, factorId: factor.id });
       setMfaCode("");
       setProfileRetryUser(null);
-      setAwaitingLoginOtp(false);
+      navigate(AUTH_PATHS.mfa, { replace: true });
       return;
     }
     setProfileRetryUser(null);
-    navigate("/auth?mode=onboarding", { replace: true });
+    navigate(AUTH_PATHS.onboarding, { replace: true });
   }
 
   async function verifyLoginMfa(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -931,10 +959,8 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
       setError(verifyError.message);
       return;
     }
-    setMfaChallenge(null);
-    setMfaCode("");
     setBusy(false);
-    navigate("/auth?mode=onboarding", { replace: true });
+    navigate(AUTH_PATHS.onboarding, { replace: true });
   }
 
   async function verifyLoginOtpCode(code: string): Promise<void> {
@@ -1051,7 +1077,8 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
       rememberProvider(null);
       setOtpStatus("success");
       await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
-      setRecoveryStep("password");
+      setRecoveryVerified(true);
+      navigate(AUTH_PATHS.resetPassword, { replace: true });
     } catch (caughtError) {
       if (invalidCode) setRecoveryOtp("");
       setError(
@@ -1117,7 +1144,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
     try {
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw updateError;
-      setRecoveryStep("done");
+      navigate(AUTH_PATHS.resetDone, { replace: true });
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -1139,7 +1166,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
       const { error: oauthError } = await supabase.auth.signInWithOAuth({
         provider,
         options: {
-          redirectTo: `${window.location.origin}/auth${isSignup ? "?mode=signup" : ""}`,
+          redirectTo: `${window.location.origin}/auth${isSignup ? "?mode=signup" : ""}`, // kept: already allowed in Supabase
         },
       });
       if (oauthError) {
@@ -1190,8 +1217,21 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
     return <AccountAuthFormSkeleton mode={isSignup ? "signup" : "login"} />;
   }
 
+  // Later steps rely on in-memory data, which a refresh or a typed URL lacks.
+  const emailStep = isSignup ? AUTH_PATHS.signup : AUTH_PATHS.loginCode;
+  if (awaitingLoginOtp && !email) return <Navigate replace to={emailStep} />;
+  if (passwordStep && !email) return <Navigate replace to={AUTH_PATHS.login} />;
+  if (recoveryStep === "otp" && !email) return <Navigate replace to={AUTH_PATHS.reset} />;
+  if ((recoveryStep === "password" || recoveryStep === "done") && !recoveryVerified) {
+    return <Navigate replace to={AUTH_PATHS.reset} />;
+  }
+  if (onMfaStep && !mfaChallenge && !profileRetryUser) {
+    return <Navigate replace to={AUTH_PATHS.login} />;
+  }
+
   return (
       <section aria-labelledby="account-title" className="account-card account-auth-form">
+        <StatusMessage error={error} message={message} />
         <div className="account-heading">
         <h1 id="account-title">
           {recoveryStep === "email"
@@ -1273,7 +1313,10 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                   arrow={false}
                   className="settings-button auth-provider-button"
                   disabled={busy}
-                  onClick={() => changeLoginMethod(false)}
+                  onClick={() => {
+                    resetCaptcha();
+                    navigate(AUTH_PATHS.loginCode);
+                  }}
                   variant="secondary"
                 >
                   <Mail aria-hidden="true" className="auth-provider-icon" size={20} />
@@ -1308,7 +1351,6 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
 
         {profileRetryUser ? (
           <div className="settings-form">
-            <StatusMessage error={error} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
@@ -1340,7 +1382,6 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                 value={mfaCode}
               />
             </label>
-            <StatusMessage error={error} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
@@ -1359,7 +1400,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               void verifyLoginOtpCode(emailOtp);
             }}
           >
-            <EmailOtpInput
+            <OtpInput
               disabled={busy}
               onChange={(value) => {
                 setOtpStatus("idle");
@@ -1370,7 +1411,6 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               value={emailOtp}
             />
             {resendCaptchaRequested && renderCaptcha()}
-            <StatusMessage error={error} message={message} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
@@ -1411,7 +1451,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               arrow={false}
               className="settings-text-button"
               disabled={busy}
-              onClick={goBack}
+              onClick={changeEmail}
               variant="ghost"
             >
               Wrong email?
@@ -1438,7 +1478,6 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               />
             </label>
             {renderCaptcha()}
-            <StatusMessage error={error} message={message} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
@@ -1454,7 +1493,10 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                 arrow={false}
                 className="settings-text-button"
                 disabled={busy}
-                onClick={goBack}
+                onClick={() => {
+                  resetCaptcha();
+                  navigate(AUTH_PATHS.loginPassword);
+                }}
                 variant="ghost"
               >
                 Log in
@@ -1469,7 +1511,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               void verifyRecoveryOtpCode(recoveryOtp);
             }}
           >
-            <EmailOtpInput
+            <OtpInput
               disabled={busy}
               onChange={(value) => {
                 setOtpStatus("idle");
@@ -1480,7 +1522,6 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               value={recoveryOtp}
             />
             {resendCaptchaRequested && renderCaptcha()}
-            <StatusMessage error={error} message={message} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
@@ -1523,7 +1564,10 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                 arrow={false}
                 className="settings-text-button"
                 disabled={busy}
-                onClick={goBack}
+                onClick={() => {
+                  resetCaptcha();
+                  navigate(AUTH_PATHS.reset);
+                }}
                 variant="ghost"
               >
                 Change email
@@ -1562,7 +1606,6 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                 value={passwordConfirmation}
               />
             </label>
-            <StatusMessage error={error} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
@@ -1574,7 +1617,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
             </PrimaryCTA>
           </form>
         ) : recoveryStep === "done" ? (
-          <PrimaryCTA className="account-submit" to="/auth?mode=onboarding">
+          <PrimaryCTA className="account-submit" to={AUTH_PATHS.onboarding}>
             Continue to SoloKit
           </PrimaryCTA>
         ) : (
@@ -1602,11 +1645,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
                     className="account-input-action"
                     disabled={busy}
                     onClick={() => {
-                      setPasswordStep(false);
-                      setPassword("");
-                      setShowPassword(false);
-                      setError("");
-                      setMessage("");
+                      navigate(AUTH_PATHS.login);
                       resetCaptcha();
                       emailInputRef.current?.focus();
                     }}
@@ -1660,7 +1699,6 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
               </div>
             )}
             {renderCaptcha()}
-            <StatusMessage error={error} message={message} />
             <PrimaryCTA
               arrow={false}
               className="settings-button account-submit"
@@ -1677,7 +1715,7 @@ function AccountForm({ isSignup }: { isSignup: boolean }): ReactElement {
           recoveryStep === null && (isSignup || passwordLogin) && (
           <p className="account-switch">
             {isSignup ? "Already have an account? " : "Don't have an account? "}
-            <Link to={isSignup ? "/auth" : "/auth?mode=signup"}>
+            <Link to={isSignup ? AUTH_PATHS.login : AUTH_PATHS.signup}>
               {isSignup ? "Log in" : "Create your account"}
             </Link>
           </p>
@@ -1833,7 +1871,7 @@ export function ResetPasswordPage(): ReactElement {
         </p>
 
         {completed ? (
-          <PrimaryCTA className="account-submit" to="/auth?mode=onboarding">
+          <PrimaryCTA className="account-submit" to={AUTH_PATHS.onboarding}>
             Continue to SoloKit
           </PrimaryCTA>
         ) : ready ? (
@@ -1881,7 +1919,7 @@ export function ResetPasswordPage(): ReactElement {
             <StatusMessage error={error} />
             <PrimaryCTA
               className="account-submit"
-              to="/auth"
+              to={AUTH_PATHS.reset}
               variant="secondary"
             >
               Request a new reset link
@@ -1895,6 +1933,7 @@ export function ResetPasswordPage(): ReactElement {
 
 function OnboardingPage(): ReactElement {
   const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [password, setPassword] = useState("");
@@ -1935,7 +1974,7 @@ function OnboardingPage(): ReactElement {
         if (userError && userError.name !== "AuthSessionMissingError") {
           setError(userError.message);
         } else {
-          navigate("/auth?mode=signup", { replace: true });
+          navigateRef.current(AUTH_PATHS.signup, { replace: true });
         }
         setLoading(false);
         return;
@@ -1945,7 +1984,7 @@ function OnboardingPage(): ReactElement {
         const accountProfile = await loadOrCreateProfile(data.user);
         if (!active) return;
         if (accountProfile.onboarding_completed) {
-          navigate("/settings/profile", { replace: true });
+          navigateRef.current("/settings/profile", { replace: true });
           return;
         }
         setUser(data.user);
@@ -1966,7 +2005,18 @@ function OnboardingPage(): ReactElement {
     return () => {
       active = false;
     };
-  }, [navigate, underageDeleted]);
+  }, [underageDeleted]);
+
+  // The saved profile decides the step; the URL follows it.
+  useEffect(() => {
+    if (!profile) return;
+    navigateRef.current(
+      profile.account_setup_completed
+        ? AUTH_PATHS.onboardingProfile
+        : AUTH_PATHS.onboardingSecurity,
+      { replace: true },
+    );
+  }, [profile]);
 
   async function clearDeletedSession(): Promise<boolean> {
     setBusy(true);
@@ -2345,7 +2395,7 @@ function SettingsPage(): ReactElement {
       }
       if (!sessionData.session) {
         navigate(
-          `/auth?mode=login&redirectTo=${encodeURIComponent(location.pathname)}`,
+          `${AUTH_PATHS.login}?redirectTo=${encodeURIComponent(location.pathname)}`,
           { replace: true },
         );
         return;
@@ -2360,7 +2410,7 @@ function SettingsPage(): ReactElement {
           const accountProfile = await loadOrCreateProfile(data.user);
           if (!active) return;
           if (!accountProfile.onboarding_completed) {
-            navigate("/auth?mode=onboarding", { replace: true });
+            navigate(AUTH_PATHS.onboarding, { replace: true });
             return;
           }
           setProfile(accountProfile);
@@ -2404,7 +2454,7 @@ function SettingsPage(): ReactElement {
       </main>
     );
   }
-  if (!user) return <Navigate replace to="/auth?mode=login" />;
+  if (!user) return <Navigate replace to={AUTH_PATHS.login} />;
 
   return (
     <main className="settings-page page-width">
@@ -2458,7 +2508,7 @@ function SettingsPage(): ReactElement {
           {activeSection === "billing" && <BillingSettings />}
           {activeSection === "appearance" && <AppearanceSettingsPage />}
           {activeSection === "danger" && (
-            <DangerSettings onDeleted={() => navigate("/auth?mode=signup")} />
+            <DangerSettings onDeleted={() => navigate(AUTH_PATHS.signup)} />
           )}
         </section>
       </div>

@@ -14,7 +14,7 @@ const showcaseImages = import.meta.glob<string>("../assets/auth-slides/*/*.webp"
   import: "default",
 });
 
-export default function AccountDocsAnimation(): ReactElement {
+export default function AuthAnimation(): ReactElement {
   const [paused, setPaused] = useState(false);
   const [controlsFocused, setControlsFocused] = useState(false);
   const [images, setImages] = useState<Record<string, "loaded" | "missing">>({});
