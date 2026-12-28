@@ -1,6 +1,6 @@
 import type { AuthError } from "@supabase/supabase-js";
 import { supabase } from "../../../lib/supabase";
-import { showToast } from "../../../lib/toast";
+import { showToast } from "../../../components/toast";
 import { setPendingGithub } from "./authStorage";
 
 export function showError(message: string): void {

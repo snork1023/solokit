@@ -7,7 +7,7 @@ import {
 } from "react";
 import { Link, NavLink } from "react-router-dom";
 import type { User } from "@supabase/supabase-js";
-import { showToast } from "../lib/toast";
+import { showToast } from "./toast";
 import PrimaryCTA from "./PrimaryCTA";
 
 type Theme = "light" | "dark";
@@ -382,12 +382,13 @@ export default function SiteDock(): ReactElement {
   return (
     <header className={`site-header${isScrolled ? " is-scrolled" : ""}`}>
       <div className="header-inner">
-        <Link aria-label="SoloKit home" className="wordmark" to="/">
-          <span className="wordmark-content">
-            <img alt="" aria-hidden="true" className="wordmark-logo" src="/logo.svg" />
-            <span>SoloKit</span>
-          </span>
-        </Link>
+        <div style={{ display: "flex", alignItems: "center", gap: "0px" }}>
+          <Link aria-label="SoloKit home" className="wordmark" to="/">
+            <span className="wordmark-content">
+              <img alt="" aria-hidden="true" className="wordmark-logo" src="/logo.svg" />
+              <span>SoloKit</span>
+            </span>
+          </Link>
 
         <nav
           aria-label="Main navigation"
@@ -412,6 +413,7 @@ export default function SiteDock(): ReactElement {
           <NavLink to="/promptlab">PromptLab</NavLink>
           <NavLink to="/pricing">Pricing</NavLink>
         </nav>
+        </div>
 
         <div className="header-actions">
           <PrimaryCTA

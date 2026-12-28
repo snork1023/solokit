@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { showToast } from "../../../lib/toast";
+import { showToast } from "../../../components/toast";
 
 export function StatusMessage({
   error,

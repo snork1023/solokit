@@ -24,7 +24,7 @@ import OtpInput from "../components/OtpInput";
 import PrimaryCTA from "../components/PrimaryCTA";
 import Switch from "../components/Switch";
 import { supabase } from "../lib/supabase";
-import { showToast } from "../lib/toast";
+import { showToast } from "../components/toast";
 import type { Profile } from "../types/database";
 
 type SettingsPath = "profile" | "billing" | "appearance" | "danger";

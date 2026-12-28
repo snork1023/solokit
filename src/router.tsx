@@ -17,7 +17,7 @@ import {
 import AccountLoadingSkeleton from "./components/AccountLoadingSkeleton";
 import PrimaryCTA from "./components/PrimaryCTA";
 import SiteDock from "./components/SiteDock";
-import ToastHost from "./components/ToastHost";
+import ToastHost from "./components/toast";
 
 const AccountPage = lazy(() => import("./pages/auth/AuthRoutes"));
 const ResetPasswordPage = lazy(() =>

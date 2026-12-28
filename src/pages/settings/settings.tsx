@@ -5,7 +5,7 @@ import AccountLoadingSkeleton from "../../components/AccountLoadingSkeleton";
 import PrimaryCTA from "../../components/PrimaryCTA";
 import Switch from "../../components/Switch";
 import { supabase } from "../../lib/supabase";
-import { showToast } from "../../lib/toast";
+import { showToast } from "../../components/toast";
 import type { Profile } from "../../types/database";
 import { AUTH_PATHS } from "../auth/paths";
 import RequireAuth from "../auth/RequireAuth";
