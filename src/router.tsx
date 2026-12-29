@@ -14,6 +14,7 @@ import {
   useLocation,
   useParams,
 } from "react-router-dom";
+import { Footer } from "./components/Footer";
 import AccountLoadingSkeleton from "./components/AccountLoadingSkeleton";
 import PrimaryCTA from "./components/PrimaryCTA";
 import SiteDock from "./components/SiteDock";
@@ -270,50 +271,12 @@ function ScrollToTop(): null {
   return null;
 }
 
-function SiteFooter(): ReactElement {
+export function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <footer className="site-footer">
-      <div className="footer-main">
-        <div className="footer-brand">
-          <Link aria-label="SoloKit home" className="wordmark" to="/">
-            <img alt="" aria-hidden="true" className="wordmark-logo" src="/logo.svg" />
-            <span>SoloKit</span>
-          </Link>
-          <p>The definitive guide for modern developers.</p>
-        </div>
-        <div className="footer-links">
-          <div>
-            <h2>Product</h2>
-            <Link to="/docs">Documentation</Link>
-            <Link to="/components">Components</Link>
-            <Link to="/promptlab">PromptLab</Link>
-            <a href="https://github.com/snork1023/solokit/commits/main" rel="noreferrer" target="_blank">Changelog</a>
-          </div>
-          <div>
-            <h2>Pro</h2>
-            <Link to="/pricing#pro">SoloKit Pro</Link>
-            <Link to="/pricing#pro">What's included</Link>
-            <Link to="/pricing">Pricing</Link>
-          </div>
-          <div>
-            <h2>Legal</h2>
-            <Link to="/privacy">Privacy</Link>
-            <Link to="/terms">Terms</Link>
-            <Link to="/cookies">Cookie Policy</Link>
-          </div>
-          <div>
-            <h2>Company</h2>
-            <Link to="/">About</Link>
-            <a href="https://github.com/snork1023/solokit" rel="noreferrer" target="_blank">GitHub</a>
-            <a href="https://github.com/snork1023/solokit/issues" rel="noreferrer" target="_blank">Contact</a>
-          </div>
-        </div>
-        <span className="footer-expression" aria-hidden="true">&gt;_</span>
-      </div>
-      <div className="footer-bottom">
-        <span>© 2026 getsolokit.dev. Made with &lt;3</span>
-      </div>
-    </footer>
+    <div className="page-wrapper">
+      <main>{children}</main>
+      <Footer />
+    </div>
   );
 }
 
@@ -345,7 +308,7 @@ function SiteLayout({ children }: { children: ReactElement }): ReactElement {
     <>
       {!isAccountPage && <SiteDock />}
       {children}
-      {!isAccountPage && <SiteFooter />}
+      {!isAccountPage && <Footer />}
       <ToastHost />
     </>
   );
