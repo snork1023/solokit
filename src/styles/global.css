@@ -53,6 +53,7 @@
   --neutral-depth: #a1a1aa;
   --neutral-highlight: #ffffff;
   --shadow-card: 0 2px 6px rgb(24 24 27 / 3%), 0 16px 40px rgb(24 24 27 / 3%);
+  --header-fade-tint: #ffffff;
   background: var(--canvas);
   color: var(--text);
 }
@@ -78,6 +79,7 @@
   --neutral-depth: #52525b;
   --neutral-highlight: #52525b;
   --shadow-card: 0 2px 6px rgb(0 0 0 / 12%), 0 16px 40px rgb(0 0 0 / 14%);
+  --header-fade-tint: #000;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -102,6 +104,7 @@
     --neutral-depth: #52525b;
     --neutral-highlight: #52525b;
     --shadow-card: 0 2px 6px rgb(0 0 0 / 12%), 0 16px 40px rgb(0 0 0 / 14%);
+    --header-fade-tint: #000;
   }
 }
 
@@ -220,6 +223,10 @@ select:focus-visible {
 
 .site-header.is-scrolled {
   background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 .header-inner {
@@ -234,32 +241,32 @@ select:focus-visible {
   margin-inline: auto;
 }
 
-.header-inner::before {
-  position: absolute;
-  z-index: -1;
-  top: 8px;
-  right: -16px;
-  bottom: 8px;
-  left: -16px;
-  border: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--surface-raised) 64%, transparent);
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--surface-raised) 55%, transparent),
-    0 8px 24px rgb(24 24 27 / 8%);
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  transition: opacity 220ms ease;
-}
-
-.site-header.is-scrolled .header-inner {
+.site-header {
+  position: sticky;
+  z-index: 20;
+  top: 0;
+  width: 100%;
+  border: 0;
   background: transparent;
 }
 
-.site-header.is-scrolled .header-inner::before {
+.site-header::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -28px 0;
+  content: "";
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg, var(--surface)) 75%, var(--header-fade-tint) 50%) 0%,
+    color-mix(in srgb, var(--bg, var(--surface)) 82%, var(--header-fade-tint) 20%) 55%,
+    transparent 100%
+  );
+  opacity: 1;
+  pointer-events: none;
+  transform: translateZ(0);
+}
+
+.site-header.is-scrolled::before {
   opacity: 1;
 }
 
@@ -2270,39 +2277,109 @@ h3 {
   visibility: hidden;
 }
 
-.account-menu-popover[data-open] {
-  opacity: 1;
-  pointer-events: auto;
-  transform: translate(0, 0) scale(1);
+.account-menu {
+  position: relative;
+}
+
+.account-menu-popover {
+  position: absolute;
+  top: calc(100% + 14px);
+  right: -16px;
+  z-index: 60;
+  width: 252px; /* a bit wider/longer */
+  padding: 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent); /* slightly transparent */
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.12),
+    0 16px 32px -8px rgba(0, 0, 0, 0.25);
+  box-sizing: border-box;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-10px) scale(0.98);
+  transform-origin: top right;
+  pointer-events: none;
   transition:
     opacity 150ms ease,
-    transform 190ms cubic-bezier(0.2, 0.7, 0.3, 1),
-    visibility 0s;
+    transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s linear 200ms;
+}
+
+.account-menu-items a,
+.account-menu-items button.account-menu-logout {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  margin: 0;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
+}
+
+.account-menu-items a svg,
+.account-menu-items button.account-menu-logout svg {
+  flex-shrink: 0;
+  opacity: 0.72;
+}
+
+.account-menu-items button.account-menu-logout svg {
+  opacity: 0.9;
+}
+
+.account-menu-popover[data-open] {
+  opacity: 1;
   visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity 150ms ease,
+    transform 200ms cubic-bezier(0.23, 1, 0.32, 1),
+    visibility 0s;
 }
 
 .account-menu-identity {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 6px 6px 9px;
-  border-bottom: 1px solid var(--border);
+  gap: 10px;
+  padding: 6px 8px 8px;
 }
 
 .account-menu-identity-avatar {
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border: 1px solid var(--border);
   border-radius: 50%;
   object-fit: cover;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .account-menu-profile {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  display: grid;
-  justify-items: start;
-  gap: 4px;
+  flex: 1;
+  gap: 1px;
 }
 
 .account-menu-profile strong,
@@ -2316,114 +2393,96 @@ h3 {
 .account-menu-profile strong {
   color: var(--text);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
+  line-height: 1.25;
 }
 
 .account-menu-profile > span {
   color: var(--muted);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.25;
 }
 
 .account-menu-plan-badge {
-  padding: 2px 6px;
+  flex-shrink: 0;
+  padding: 3px 7px;
   border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--border));
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--accent-soft);
   color: var(--accent-ink);
-  font-size: 9px;
-  font-weight: 650;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.account-menu-divider {
+  height: 1px;
+  margin: 4px 2px;
+  background: var(--border);
 }
 
 .account-menu-items {
   position: relative;
-  display: grid;
-  gap: 2px;
-  padding-top: 2px;
-}
-
-.account-menu-group {
-  position: relative;
-  display: grid;
-  gap: 2px;
-}
-
-.account-menu-group--account {
-  padding-top: 7px;
-  border-top: 1px solid var(--border);
-}
-
-.account-menu-group--signout {
-  padding-top: 7px;
-  border-top: 1px solid var(--border);
-}
-
-.account-menu-group-heading {
-  margin: 0;
-  padding: 2px 9px 3px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 650;
-  letter-spacing: 0.02em;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
 }
 
 .account-menu-highlight {
   position: absolute;
-  z-index: 0;
   top: 0;
-  right: 0;
   left: 0;
+  right: 0;
   height: 0;
-  border-radius: 7px;
+  z-index: 0;
+  border-radius: 8px;
   background: var(--surface-muted);
   opacity: 0;
   pointer-events: none;
   transition:
-    transform 190ms cubic-bezier(0.2, 0.7, 0.3, 1),
-    height 190ms cubic-bezier(0.2, 0.7, 0.3, 1),
-    opacity 120ms ease,
-    background-color 140ms ease;
-  will-change: transform, opacity;
-}
-
-.account-menu-highlight.is-positioning {
-  transition:
-    opacity 120ms ease,
-    background-color 140ms ease;
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    height 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 150ms ease,
+    background-color 150ms ease;
 }
 
 .account-menu-highlight.is-danger {
   background: color-mix(in srgb, #ef4444 13%, var(--surface));
 }
 
-.account-menu-group > a,
-.account-menu-group > .primary-cta {
+.account-menu-items a,
+.account-menu-items button.account-menu-logout {
   position: relative;
   z-index: 1;
-  width: 100%;
-  min-height: 35px;
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  padding: 7px 9px;
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
+  box-shadow: none;
   color: var(--text);
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
   text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  box-sizing: border-box;
 }
 
-.account-menu-group > a:focus-visible,
-.account-menu-group > .primary-cta:focus-visible {
+.account-menu-items a:focus-visible,
+.account-menu-items button.account-menu-logout:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 
-.account-menu-group > .primary-cta.account-menu-logout {
-  background: transparent;
-  color: #b91c1c;
-  font-weight: 650;
+.account-menu-items button.account-menu-logout {
+  color: #ef4444;
+  font-weight: 500;
 }
 
 :root[data-theme="dark"] .account-menu-group > .primary-cta.account-menu-logout {
@@ -4764,5 +4823,49 @@ html:has(.account-shell) {
 
   .danger-panel > .settings-button {
     width: 100%;
+  }
+}
+
+/* Chrome, Edge, Safari */
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-button,
+*::-webkit-scrollbar-button:single-button,
+*::-webkit-scrollbar-button:vertical:increment,
+*::-webkit-scrollbar-button:vertical:decrement,
+*::-webkit-scrollbar-button:horizontal:increment,
+*::-webkit-scrollbar-button:horizontal:decrement {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+}
+
+/* Firefox fallback */
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: auto;
+    scrollbar-color: var(--border-strong) transparent;
   }
 }

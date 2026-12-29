@@ -6,7 +6,7 @@ import PrimaryCTA from "../../components/PrimaryCTA";
 import { supabase } from "../../lib/supabase";
 import { type Profile } from "../../types/database";
 import { AUTH_PATHS } from "./paths";
-import CustomDropdown from "./shared/CustomDropdown";
+import CustomDropdown from "../../components/Dropdown";
 import TermsCheckbox from "../../components/TermsCheckbox";
 import { PasswordInput, PasswordRequirements } from "./shared/PasswordFields";
 import { StatusMessage } from "./shared/StatusMessage";

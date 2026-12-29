@@ -7,6 +7,7 @@ import {
 } from "react";
 import { Link, NavLink } from "react-router-dom";
 import type { User } from "@supabase/supabase-js";
+import { CreditCard, LogOut, Palette, Settings } from "lucide-react";
 import { showToast } from "./toast";
 import PrimaryCTA from "./PrimaryCTA";
 
@@ -47,14 +48,8 @@ export default function SiteDock(): ReactElement {
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuItemsRef = useRef<HTMLDivElement>(null);
   const highlightedMenuOption = useRef<HTMLElement | null>(null);
-  const [accountMenuHighlight, setAccountMenuHighlight] = useState<{
-    top: number;
-    height: number;
-    danger: boolean;
-    visible: boolean;
-    animatePosition: boolean;
-  } | null>(null);
-  const accountMenuHighlightFrame = useRef<number | null>(null);
+  const accountMenuPillRef = useRef<HTMLSpanElement>(null);
+  const accountMenuPillLive = useRef(false);
   const themeTransitionTimer = useRef<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const navHighlightFrame = useRef<number | null>(null);
@@ -179,9 +174,6 @@ export default function SiteDock(): ReactElement {
       }
       if (navHighlightFrame.current !== null) {
         window.cancelAnimationFrame(navHighlightFrame.current);
-      }
-      if (accountMenuHighlightFrame.current !== null) {
-        window.cancelAnimationFrame(accountMenuHighlightFrame.current);
       }
       delete document.documentElement.dataset.themeTransition;
     },
@@ -317,8 +309,8 @@ export default function SiteDock(): ReactElement {
     if (!(target instanceof Element)) return;
     const option = target.closest<HTMLElement>("[data-account-menu-option]");
     const container = accountMenuItemsRef.current;
-    if (!container) return;
-    if (!option) return;
+    const pill = accountMenuPillRef.current;
+    if (!option || !container || !pill) return;
     if (highlightedMenuOption.current === option) return;
 
     const optionBounds = option.getBoundingClientRect();
@@ -326,42 +318,36 @@ export default function SiteDock(): ReactElement {
     const scaleY = container.offsetHeight
       ? containerBounds.height / container.offsetHeight
       : 1;
-    const nextHighlight = {
-      top: (optionBounds.top - containerBounds.top) / scaleY,
-      height: optionBounds.height / scaleY,
-      danger: option.hasAttribute("data-danger"),
-      visible: true,
-      animatePosition: Boolean(accountMenuHighlight?.visible),
-    };
+    const top = (optionBounds.top - containerBounds.top) / scaleY;
+    const height = optionBounds.height / scaleY;
+    const isDanger = option.hasAttribute("data-danger");
+
     highlightedMenuOption.current = option;
+    pill.classList.toggle("is-danger", isDanger);
 
-    if (accountMenuHighlightFrame.current !== null) {
-      window.cancelAnimationFrame(accountMenuHighlightFrame.current);
-      accountMenuHighlightFrame.current = null;
+    if (!accountMenuPillLive.current) {
+      pill.style.transitionDuration = "0ms, 0ms, 150ms";
+      pill.style.transform = `translate3d(0, ${top}px, 0)`;
+      pill.style.height = `${height}px`;
+      void pill.offsetHeight;
+      pill.style.transitionDuration = "";
+      pill.style.opacity = "1";
+      accountMenuPillLive.current = true;
+      return;
     }
 
-    setAccountMenuHighlight(nextHighlight);
-    if (!nextHighlight.animatePosition) {
-      accountMenuHighlightFrame.current = window.requestAnimationFrame(() => {
-        if (highlightedMenuOption.current === option) {
-          setAccountMenuHighlight((current) =>
-            current ? { ...current, animatePosition: true } : null,
-          );
-        }
-        accountMenuHighlightFrame.current = null;
-      });
-    }
+    pill.style.transform = `translate3d(0, ${top}px, 0)`;
+    pill.style.height = `${height}px`;
+    pill.style.opacity = "1";
   }
 
   function clearAccountMenuHighlight(): void {
-    if (accountMenuHighlightFrame.current !== null) {
-      window.cancelAnimationFrame(accountMenuHighlightFrame.current);
-      accountMenuHighlightFrame.current = null;
-    }
     highlightedMenuOption.current = null;
-    setAccountMenuHighlight((current) =>
-      current ? { ...current, visible: false, animatePosition: false } : null,
-    );
+    accountMenuPillLive.current = false;
+    const pill = accountMenuPillRef.current;
+    if (pill) {
+      pill.style.opacity = "0";
+    }
   }
 
   const accountName =
@@ -377,7 +363,7 @@ export default function SiteDock(): ReactElement {
       ? signedInUser.user_metadata.avatar_url
       : "");
   const accountPlan =
-    signedInUser?.app_metadata.is_pro === true ? "SoloKit Pro" : "SoloKit Free";
+    signedInUser?.app_metadata.is_pro === true ? "Pro" : "Free";
 
   return (
     <header className={`site-header${isScrolled ? " is-scrolled" : ""}`}>
@@ -390,29 +376,29 @@ export default function SiteDock(): ReactElement {
             </span>
           </Link>
 
-        <nav
-          aria-label="Main navigation"
-          className="main-nav"
-          id="primary-navigation"
-          onPointerLeave={(event) => {
-            if (event.pointerType !== "mouse") return;
-            hideNavHighlight();
-          }}
-          onPointerOver={(event: ReactPointerEvent<HTMLElement>) => {
-            if (event.pointerType !== "mouse") return;
-            const target = event.target;
-            if (target instanceof Element) {
-              const link = target.closest<HTMLAnchorElement>("a");
-              if (link) moveNavHighlight(link);
-            }
-          }}
-          ref={navRef}
-        >
-          <NavLink to="/docs">Docs</NavLink>
-          <NavLink to="/components">Components</NavLink>
-          <NavLink to="/promptlab">PromptLab</NavLink>
-          <NavLink to="/pricing">Pricing</NavLink>
-        </nav>
+          <nav
+            aria-label="Main navigation"
+            className="main-nav"
+            id="primary-navigation"
+            onPointerLeave={(event) => {
+              if (event.pointerType !== "mouse") return;
+              hideNavHighlight();
+            }}
+            onPointerOver={(event: ReactPointerEvent<HTMLElement>) => {
+              if (event.pointerType !== "mouse") return;
+              const target = event.target;
+              if (target instanceof Element) {
+                const link = target.closest<HTMLAnchorElement>("a");
+                if (link) moveNavHighlight(link);
+              }
+            }}
+            ref={navRef}
+          >
+            <NavLink to="/docs">Docs</NavLink>
+            <NavLink to="/components">Components</NavLink>
+            <NavLink to="/promptlab">PromptLab</NavLink>
+            <NavLink to="/pricing">Pricing</NavLink>
+          </nav>
         </div>
 
         <div className="header-actions">
@@ -456,9 +442,7 @@ export default function SiteDock(): ReactElement {
                 className="account-menu-trigger"
                 onClick={() => {
                   if (isAccountMenuOpen) closeAccountMenu();
-                  else {
-                    setIsAccountMenuOpen(true);
-                  }
+                  else setIsAccountMenuOpen(true);
                 }}
                 type="button"
               >
@@ -488,9 +472,12 @@ export default function SiteDock(): ReactElement {
                   <span className="account-menu-profile">
                     <strong>{accountName}</strong>
                     <span>{signedInUser.email}</span>
-                    <small className="account-menu-plan-badge">{accountPlan}</small>
                   </span>
+                  <span className="account-menu-plan-badge">{accountPlan}</span>
                 </div>
+
+                <div className="account-menu-divider" />
+
                 <div
                   className="account-menu-items"
                   onBlurCapture={(event) => {
@@ -511,87 +498,69 @@ export default function SiteDock(): ReactElement {
                 >
                   <span
                     aria-hidden="true"
-                    className={`account-menu-highlight${accountMenuHighlight?.danger ? " is-danger" : ""}${accountMenuHighlight && !accountMenuHighlight.animatePosition ? " is-positioning" : ""}`}
-                    style={
-                      accountMenuHighlight
-                        ? {
-                            height: `${accountMenuHighlight.height}px`,
-                            opacity: accountMenuHighlight.visible ? 1 : 0,
-                            transform: `translateY(${accountMenuHighlight.top}px)`,
-                          }
-                        : undefined
-                    }
+                    className="account-menu-highlight"
+                    ref={accountMenuPillRef}
                   />
-                  <div className="account-menu-group">
-                    <p className="account-menu-group-heading">User settings</p>
-                    <Link
-                      data-account-menu-option=""
-                      onClick={closeAccountMenu}
-                      to="/settings/profile"
-                    >
-                      General
-                    </Link>
-                    <Link
-                      data-account-menu-option=""
-                      onClick={closeAccountMenu}
-                      to="/settings/appearance"
-                    >
-                      Appearance
-                    </Link>
-                  </div>
-                  <div className="account-menu-group account-menu-group--account">
-                    <p className="account-menu-group-heading">Account settings</p>
-                    <Link
-                      data-account-menu-option=""
-                      onClick={closeAccountMenu}
-                      to="/settings/billing"
-                    >
-                      Billing
-                    </Link>
-                    <Link
-                      data-account-menu-option=""
-                      onClick={closeAccountMenu}
-                      to="/settings/danger"
-                    >
-                      Danger zone
-                    </Link>
-                  </div>
-                  <div className="account-menu-group account-menu-group--signout">
-                    <p className="account-menu-group-heading">Sign out</p>
-                    <PrimaryCTA
-                      arrow={false}
-                      className="account-menu-action account-menu-logout"
-                      data-account-menu-option=""
-                      data-danger=""
-                      onClick={async () => {
-                        try {
-                          const { supabase } = await import("../lib/supabase");
-                          const { error } = await supabase.auth.signOut();
-                          if (error) {
-                            console.error("Could not sign out.", error);
-                            showToast({
-                              title: "Could not sign out",
-                              message: error.message,
-                              variant: "error",
-                            });
-                          }
-                        } catch (error) {
-                          console.error("Could not load account sign-out.", error);
+                  <Link
+                    data-account-menu-option=""
+                    onClick={closeAccountMenu}
+                    to="/settings/profile"
+                  >
+                    <Settings aria-hidden="true" size={15} strokeWidth={1.75} />
+                    <span>General</span>
+                  </Link>
+                  <Link
+                    data-account-menu-option=""
+                    onClick={closeAccountMenu}
+                    to="/settings/appearance"
+                  >
+                    <Palette aria-hidden="true" size={15} strokeWidth={1.75} />
+                    <span>Appearance</span>
+                  </Link>
+                  <Link
+                    data-account-menu-option=""
+                    onClick={closeAccountMenu}
+                    to="/settings/billing"
+                  >
+                    <CreditCard aria-hidden="true" size={15} strokeWidth={1.75} />
+                    <span>Billing</span>
+                  </Link>
+
+                  <div className="account-menu-divider" />
+
+                  <button
+                    className="account-menu-logout"
+                    data-account-menu-option=""
+                    data-danger=""
+                    onClick={async () => {
+                      try {
+                        const { supabase } = await import("../lib/supabase");
+                        const { error } = await supabase.auth.signOut();
+                        if (error) {
+                          console.error("Could not sign out.", error);
                           showToast({
                             title: "Could not sign out",
-                            message:
-                              error instanceof Error
-                                ? error.message
-                                : "Could not sign out. Try again.",
+                            message: error.message,
                             variant: "error",
                           });
                         }
-                      }}
-                      variant="ghost"
-                    >
-                      Log Out
-                    </PrimaryCTA>
-                  </div>
+                      } catch (error) {
+                        console.error("Could not load account sign-out.", error);
+                        showToast({
+                          title: "Could not sign out",
+                          message:
+                            error instanceof Error
+                              ? error.message
+                              : "Could not sign out. Try again.",
+                          variant: "error",
+                        });
+                      }
+                    }}
+                    type="button"
+                  >
+                    <LogOut aria-hidden="true" size={15} strokeWidth={1.75} />
+                    <span>Log out</span>
+                  </button>
                 </div>
               </div>
             </div>

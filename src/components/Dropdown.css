@@ -1,0 +1,103 @@
+.dropdown {
+  position: relative;
+}
+
+.dropdown[data-disabled="true"] {
+  opacity: 0.5;
+}
+
+.dropdown-menu {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  border-radius: 10px;
+  padding-right: 0;
+  overflow: visible;
+}
+
+.dropdown-menu.is-down {
+  top: calc(100% + 6px);
+}
+
+.dropdown-menu.is-up {
+  bottom: calc(100% + 6px);
+}
+
+.dropdown-options {
+  position: relative;
+  max-height: 224px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 5px 0 5px 5px;
+  margin-right: -4px;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.dropdown-options::-webkit-scrollbar {
+  width: 6px;
+}
+
+.dropdown-options::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 0;
+}
+
+.dropdown-options::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.35);
+  border-radius: 999px;
+}
+
+.dropdown-indicator {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  right: 6px;
+  height: 34px;
+  border-radius: 6px;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 220ms cubic-bezier(0.23, 1, 0.32, 1),
+    opacity 150ms ease;
+}
+
+.dropdown-indicator.is-visible {
+  opacity: 1;
+}
+
+.dropdown-options button {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background-color 150ms ease;
+}
+
+.dropdown-options button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dropdown-options button[aria-selected="true"] {
+  background: rgba(128, 128, 128, 0.18);
+}
+
+.dropdown-options[data-live="true"] button[aria-selected="true"] {
+  background: transparent;
+}
+
+.dropdown-empty {
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 0.875rem;
+  opacity: 0.6;
+}
