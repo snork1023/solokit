@@ -16,10 +16,15 @@ body:
       placeholder: When I [do X], [Y happens], instead of [Z]."
     validations:
       required: true
+  - type: markdown
+    attributes:
+      value: |
+        ### Reproduction
+        Provide a description along with additional screenshots, code snippets, or a CodeSandbox.
   - type: textarea
     id: steps
     attributes:
-      label: How can I reproduce it?
+      label: Steps
       placeholder: |
         1. Open ...
         2. Press ...
@@ -29,8 +34,9 @@ body:
   - type: input
     id: demo
     attributes:
-      label: Demo link (optional)
-      description: A screenshot, repo, or codesandbox that shows the issue
+      label: Reproduction link
+      description: A CodeSandbox that shows the issue.
+      placeholder: https://
   - type: input
     id: environment
     attributes:
