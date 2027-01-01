@@ -40,7 +40,6 @@ function getThemeSelection(): ThemeSelection {
 export default function SiteDock(): ReactElement {
   const [themeSelection, setThemeSelection] = useState(getThemeSelection);
   const theme = themeSelection.theme;
-  const [isScrolled, setIsScrolled] = useState(false);
   const [signedInUser, setSignedInUser] = useState<User | null>(null);
   const [accountDisplayName, setAccountDisplayName] = useState("");
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
@@ -185,21 +184,6 @@ export default function SiteDock(): ReactElement {
 
     deviceTheme.addEventListener("change", followDeviceTheme);
     return () => deviceTheme.removeEventListener("change", followDeviceTheme);
-  }, []);
-
-  useEffect(() => {
-    function updateScrollState(): void {
-      const scrollTop = Math.max(
-        window.scrollY,
-        document.documentElement.scrollTop,
-        document.body.scrollTop,
-      );
-      setIsScrolled(scrollTop > 8);
-    }
-
-    updateScrollState();
-    window.addEventListener("scroll", updateScrollState, { passive: true });
-    return () => window.removeEventListener("scroll", updateScrollState);
   }, []);
 
   useEffect(() => {
@@ -354,7 +338,7 @@ export default function SiteDock(): ReactElement {
     signedInUser?.app_metadata.is_pro === true ? "Pro" : "Free";
 
   return (
-    <header className={`site-header${isScrolled ? " is-scrolled" : ""}`}>
+    <header className="site-header">
       <div className="header-inner">
         <div className="header-navigation">
           <Link aria-label="SoloKit home" className="wordmark" to="/">

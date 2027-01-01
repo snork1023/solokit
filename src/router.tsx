@@ -2,7 +2,6 @@ import {
   lazy,
   Suspense,
   useEffect,
-  type PointerEvent as ReactPointerEvent,
   type ReactElement,
 } from "react";
 import {
@@ -14,7 +13,6 @@ import {
   useLocation,
   useParams,
 } from "react-router-dom";
-import { Footer } from "./components/Footer";
 import AccountLoadingSkeleton from "./components/AccountLoadingSkeleton";
 import ContactLoadingSkeleton from "./components/ContactLoadingSkeleton";
 import PrimaryCTA from "./components/PrimaryCTA";
@@ -277,7 +275,6 @@ export function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="page-wrapper">
       <main>{children}</main>
-      <Footer />
     </div>
   );
 }
@@ -310,7 +307,6 @@ function SiteLayout({ children }: { children: ReactElement }): ReactElement {
     <>
       {!isAccountPage && <SiteDock />}
       {children}
-      {!isAccountPage && <Footer />}
       <ToastHost />
     </>
   );
@@ -321,98 +317,59 @@ function HomePage(): ReactElement {
     <main>
       <section className="hero page-width">
         <div className="hero-copy">
-          <p className="eyebrow">
-            FIELD NOTES FOR THE ONE-PERSON PRODUCT TEAM
-          </p>
+          <p className="eyebrow">YOUR TOOLKIT FOR BUILDING ON THE WEB</p>
           <h1>
-            Build the thing.
-            <br />
-            <span>Know why it works.</span>
+            From idea to
+            <span> something real.</span>
           </h1>
           <p className="hero-description">
-            For the stretch between “it runs” and “I’d ship this.” Get the
-            design, engineering, and product decisions explained without the
-            cargo cult.
+            Make the leap from a working idea to a product you’re proud to
+            share. Find clear guides, useful components, and prompts that help
+            you build with confidence.
           </p>
           <div className="hero-actions">
             <PrimaryCTA size="large" to="/docs">
               Explore the guides
             </PrimaryCTA>
-            <a className="text-button" href="#components">
-              See what you can build <span aria-hidden="true">↓</span>
-            </a>
+            <PrimaryCTA arrow={false} size="large" to="/components" variant="secondary">
+              Browse components
+            </PrimaryCTA>
           </div>
           <div className="hero-proof">
             <span className="proof-expression" aria-hidden="true">
               &gt;_
             </span>
-            <span>Practical notes. Real trade-offs. No magic shortcuts.</span>
+            <span>Made for curious builders, at every experience level.</span>
           </div>
         </div>
 
-        <div
-          aria-label="A preview of a SoloKit accessibility guide"
-          className="guide-preview"
-          onPointerLeave={(event) => {
-            event.currentTarget.style.setProperty("--tilt-x", "0deg");
-            event.currentTarget.style.setProperty("--tilt-y", "0deg");
-            event.currentTarget.style.setProperty("--shift-x", "0px");
-            event.currentTarget.style.setProperty("--shift-y", "0px");
-          }}
-          onPointerMove={(event: ReactPointerEvent<HTMLDivElement>) => {
-            if (event.pointerType !== "mouse") return;
-            const bounds = event.currentTarget.getBoundingClientRect();
-            const x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
-            const y = ((event.clientY - bounds.top) / bounds.height) * 2 - 1;
-            event.currentTarget.style.setProperty("--tilt-x", `${-y * 4}deg`);
-            event.currentTarget.style.setProperty("--tilt-y", `${x * 5}deg`);
-            event.currentTarget.style.setProperty("--shift-x", `${x * 3}px`);
-            event.currentTarget.style.setProperty("--shift-y", `${y * 3}px`);
-          }}
-          role="img"
-        >
-          <div className="preview-topbar">
-            <span className="preview-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
-            </span>
-            <span>SoloKit / field-notes / a11y</span>
-            <span className="preview-menu" aria-hidden="true">
-              ···
-            </span>
+        <div className="hero-toolkit">
+          <div className="hero-toolkit-header">
+            <span>THE SOLOKIT TOOLKIT</span>
+            <span aria-hidden="true">&gt;_</span>
           </div>
-          <div className="preview-content">
-            <div className="preview-sidebar">
-              <span className="preview-sidebar-title">GUIDES</span>
-              <span className="preview-side-link active">Accessibility</span>
-              <span className="preview-side-link">Design tokens</span>
-              <span className="preview-side-link">Error handling</span>
-              <span className="preview-side-link">Security</span>
-            </div>
-            <div className="preview-article">
-              <span className="preview-kicker">FIELD NOTE 11 / 8 MIN READ</span>
-              <h2>Details are the product.</h2>
-              <p>
-                Accessibility is not a finishing touch. It is how more people
-                can use what you make.
-              </p>
-              <div className="preview-code">
-                <span>01</span> &lt;button type="button"&gt;
-                <br />
-                <span>02</span> &nbsp; Save changes
-                <br />
-                <span>03</span> &lt;/button&gt;
-              </div>
-              <div className="preview-note">
-                <span aria-hidden="true">✓</span>
-                <span>Start with the right HTML element.</span>
-              </div>
-            </div>
+          <div className="hero-toolkit-intro">
+            <p className="eyebrow">A LITTLE HELP, RIGHT WHEN YOU NEED IT</p>
+            <h2>Build the whole picture.</h2>
+            <p>Start wherever you are. There’s a next step for every idea.</p>
           </div>
-          <span className="preview-watermark" aria-hidden="true">
-            &gt;_
-          </span>
+          <div className="hero-toolkit-list">
+            <Link to="/docs">
+              <span className="hero-toolkit-number">01</span>
+              <span><strong>Learn the why</strong><small>Practical guides, in plain language</small></span>
+              <span aria-hidden="true">↗</span>
+            </Link>
+            <Link to="/components">
+              <span className="hero-toolkit-number">02</span>
+              <span><strong>Build the pieces</strong><small>Components ready to make your own</small></span>
+              <span aria-hidden="true">↗</span>
+            </Link>
+            <Link to="/promptlab">
+              <span className="hero-toolkit-number">03</span>
+              <span><strong>Shape your idea</strong><small>Prompts and tools for a clear direction</small></span>
+              <span aria-hidden="true">↗</span>
+            </Link>
+          </div>
         </div>
       </section>
 
