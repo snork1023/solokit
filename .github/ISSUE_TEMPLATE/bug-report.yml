@@ -1,0 +1,45 @@
+name: Bug report
+description: Something is broken or behaves unexpectedly.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ### Spotted a bug in SoloKit?
+        Thanks for flagging it. Please double-check that this isn't a repeat issue before you continue.
+  - type: textarea
+    id: broke
+    attributes:
+      label: What went wrong?
+      description: Tell me what you saw, and what you were hoping to see instead.
+      placeholder: When I [do X], [Y happens], instead of [Z]."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can I reproduce it?
+      placeholder: |
+        1. Open ...
+        2. Press ...
+        3. Notice ...
+    validations:
+      required: true
+  - type: input
+    id: demo
+    attributes:
+      label: Demo link (optional)
+      description: A screenshot, repo, or codesandbox that shows the issue
+  - type: input
+    id: environment
+    attributes:
+      label: Where did you see it?
+      placeholder: Browser, operating system and device
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I searched the existing issues and didn't find this one.
+          required: true
