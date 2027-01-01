@@ -33,7 +33,7 @@
   padding: 0;
   border: 0;
   opacity: 0;
-  font-size: 16px; /* stops iOS zooming on focus */
+  font-size: max(1rem, 16px); /* stops iOS zooming on focus */
   cursor: text;
 }
 
@@ -57,7 +57,7 @@
   background: var(--otp-slot);
   box-shadow: inset 0 0 0 1px var(--otp-border);
   color: var(--otp-ink);
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 550;
   font-variant-numeric: tabular-nums;
   transition: background-color 140ms ease, color 100ms ease, border-radius 340ms ease, box-shadow 140ms ease;

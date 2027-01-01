@@ -115,6 +115,7 @@ export function Mfa(): ReactElement {
             maxLength={8}
             onChange={(event) => setCode(event.target.value.replace(/\s/g, ""))}
             pattern="[0-9]{6,8}"
+            placeholder=" "
             required
             value={code}
           />
@@ -160,7 +161,7 @@ export function EmailCodeForm({ isSignup }: { isSignup: boolean }): ReactElement
     <form className="settings-form" onSubmit={(event) => void submit(event)}>
       <label className="settings-field">
         <span>Email address</span>
-        <input autoComplete="email" onChange={(event) => setEmail(event.target.value)} required type="email" value={email} />
+        <input autoComplete="email" onChange={(event) => setEmail(event.target.value)} placeholder=" " required type="email" value={email} />
       </label>
       {captcha.widget}
       <PrimaryCTA arrow={false} className="settings-button account-submit" disabled={busy || !captcha.token} type="submit" variant="primary">

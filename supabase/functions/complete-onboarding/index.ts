@@ -4,6 +4,7 @@ import {
   getBearerToken,
   getCorsHeaders,
   getDefaultApiKey,
+  getJwtAal,
   rejectDisallowedOrigin,
   respond,
 } from "../_shared/security.ts";
@@ -262,24 +263,23 @@ Deno.serve(async (request: Request) => {
   // 13. Handle underage account deletion.
   if (decision === "underage") {
     try {
-      const deletion = await fetch(
-        `${supabaseUrl}/functions/v1/delete-account`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            apikey: publishableKey,
-          },
-          signal: AbortSignal.timeout(15000),
-        },
-      );
-
-      if (!deletion.ok) {
-        console.error(
-          "Underage account deletion failed with status",
-          deletion.status,
-        );
-
+      const { data: factors, error: factorError } = await adminClient.auth.admin.mfa.listFactors({
+        userId: userData.id,
+      });
+      if (factorError) {
+        console.error("Could not verify account MFA state.", factorError);
+        return respond(request, 502, {
+          error: "Account security could not be verified. Try again.",
+        });
+      }
+      if (factors.factors.some((factor) => factor.status === "verified") && getJwtAal(token) !== "aal2") {
+        return respond(request, 403, {
+          error: "Verify your authenticator app before account removal.",
+        });
+      }
+      const { error: deleteError } = await adminClient.auth.admin.deleteUser(userData.id);
+      if (deleteError) {
+        console.error("Underage account deletion failed.", deleteError);
         return respond(request, 502, {
           error: "You must be 13 or older. Account removal could not be completed; some data may already be removed. Try again or contact support.",
         });

@@ -16,10 +16,12 @@ import {
 } from "react-router-dom";
 import { Footer } from "./components/Footer";
 import AccountLoadingSkeleton from "./components/AccountLoadingSkeleton";
+import ContactLoadingSkeleton from "./components/ContactLoadingSkeleton";
 import PrimaryCTA from "./components/PrimaryCTA";
 import SiteDock from "./components/SiteDock";
 import ToastHost from "./components/toast";
 
+const ContactPage = lazy(() => import("./pages/Contact"));
 const AccountPage = lazy(() => import("./pages/auth/AuthRoutes"));
 const ResetPasswordPage = lazy(() =>
   import("./pages/auth/ResetPassword").then(({ ResetLink }) => ({ default: ResetLink })),
@@ -988,7 +990,8 @@ function CookiePolicyPage(): ReactElement {
       <h1>Cookie policy</h1>
       <p>
         This preview saves your theme choice in browser local storage. It does
-        not currently use advertising or analytics cookies.
+        not currently use advertising or analytics cookies. Signed-in users can
+        save a preference for future optional analytics cookies in settings.
       </p>
       <Link className="subtle-link" to="/privacy">
         Read the privacy policy <span aria-hidden="true">→</span>
@@ -1024,8 +1027,12 @@ function RouteLoading(): ReactElement {
   }
   if (pathname.startsWith("/settings")) {
     const requestedSection = pathname.split("/")[2];
-    const section = requestedSection === "billing" || requestedSection === "appearance" || requestedSection === "danger"
-      ? requestedSection
+    const validSettingsSections = [
+      "profile", "ai-features", "billing", "login", "multi-factor", "sessions",
+      "cookies", "personalization", "accessibility", "appearance", "danger",
+    ] as const;
+    const section = validSettingsSections.some((section) => section === requestedSection)
+      ? requestedSection as typeof validSettingsSections[number]
       : "profile";
     return <AccountLoadingSkeleton label="Loading your account..." section={section} variant="settings" />;
   }
@@ -1080,6 +1087,14 @@ function AppRouter(): ReactElement {
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />
           <Route path="/cookies" element={<CookiePolicyPage />} />
+          <Route
+            path="/contact"
+            element={
+              <Suspense fallback={<ContactLoadingSkeleton />}>
+                <ContactPage />
+              </Suspense>
+            }
+          />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </SiteLayout>

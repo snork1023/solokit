@@ -46,6 +46,7 @@ export function PasswordInput({
   autoComplete,
   disabled,
   minLength,
+  maxLength,
   describedBy,
   headingAction,
   children,
@@ -57,6 +58,7 @@ export function PasswordInput({
   autoComplete: "current-password" | "new-password";
   disabled: boolean;
   minLength?: number;
+  maxLength?: number;
   describedBy?: string;
   headingAction?: ReactNode;
   children?: ReactNode;
@@ -66,26 +68,23 @@ export function PasswordInput({
 
   return (
     <div className="settings-field account-password-reveal">
-      {headingAction ? (
-        <div className="account-field-heading">
-          <label htmlFor={id}>{label}</label>
-          {headingAction}
-        </div>
-      ) : (
-        <label htmlFor={id}>{label}</label>
-      )}
+      {headingAction && <div className="account-field-heading">{headingAction}</div>}
       <div className="account-input-wrap">
         <input
           aria-describedby={describedBy}
           autoComplete={autoComplete}
           autoFocus
+          disabled={disabled}
           id={id}
+          maxLength={maxLength}
           minLength={minLength}
           onChange={(event) => onChange(event.target.value)}
+          placeholder=" "
           required
           type={visible ? "text" : "password"}
           value={value}
         />
+        <label htmlFor={id}>{label}</label>
         <PrimaryCTA
           aria-label={toggleLabel}
           arrow={false}
@@ -147,6 +146,7 @@ export function NewPasswordForm({
           autoComplete="new-password"
           minLength={6}
           onChange={(event) => setPassword(event.target.value)}
+          placeholder=" "
           required
           type="password"
           value={password}
@@ -158,6 +158,7 @@ export function NewPasswordForm({
         <input
           autoComplete="new-password"
           onChange={(event) => setConfirmation(event.target.value)}
+          placeholder=" "
           required
           type="password"
           value={confirmation}

@@ -43,7 +43,7 @@ export function ResetEmail(): ReactElement {
       <form className="settings-form" onSubmit={(event) => void submit(event)}>
         <label className="settings-field">
           <span>Email address</span>
-          <input autoComplete="email" autoFocus onChange={(event) => setEmail(event.target.value)} required type="email" value={email} />
+          <input autoComplete="email" autoFocus onChange={(event) => setEmail(event.target.value)} placeholder=" " required type="email" value={email} />
         </label>
         {captcha.widget}
         <PrimaryCTA arrow={false} className="settings-button account-submit" disabled={busy || !captcha.token} type="submit" variant="primary">

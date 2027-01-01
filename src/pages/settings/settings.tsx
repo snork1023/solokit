@@ -1,11 +1,16 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactElement } from "react";
-import { Navigate, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent, type ReactElement } from "react";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import type { User, UserIdentity } from "@supabase/supabase-js";
 import AccountLoadingSkeleton from "../../components/AccountLoadingSkeleton";
+import DeleteAccount from "../../components/DeleteAccount";
+import KeyReveal from "../../components/KeyReveal";
 import PrimaryCTA from "../../components/PrimaryCTA";
+import Scrub from "../../components/scrub";
+import Segment from "../../components/segment";
+import SettingsSidebar from "../../components/SettingsSidebar";
 import Switch from "../../components/Switch";
+import { MAX_TEXT_SIZE, MIN_TEXT_SIZE, readTextSize, TEXT_SIZE_STEP } from "../../lib/displayPreferences";
 import { supabase } from "../../lib/supabase";
-import { showToast } from "../../components/toast";
 import type { Profile } from "../../types/database";
 import { AUTH_PATHS } from "../auth/paths";
 import RequireAuth from "../auth/RequireAuth";
@@ -13,8 +18,11 @@ import { getPasswordError } from "../auth/shared/authActions";
 import { PasswordRequirements } from "../auth/shared/PasswordFields";
 import { MAX_DISPLAY_NAME_LENGTH, notifyProfileUpdated } from "../auth/shared/profile";
 import { StatusMessage } from "../auth/shared/StatusMessage";
+import SessionSettings from "./SessionSettings";
 
-type SettingsPath = "profile" | "billing" | "appearance" | "danger";
+type SettingsPath =
+  | "profile" | "danger" | "login" | "multi-factor" | "sessions"
+  | "billing" | "cookies" | "personalization" | "accessibility" | "appearance" | "ai-features";
 
 export default function Settings(): ReactElement {
   const location = useLocation();
@@ -22,42 +30,21 @@ export default function Settings(): ReactElement {
   const activeSection = (location.pathname.split("/")[2] ?? "profile") as SettingsPath;
   const validSections: SettingsPath[] = [
     "profile",
+    "ai-features",
     "billing",
     "appearance",
     "danger",
+    "login",
+    "multi-factor",
+    "sessions",
+    "cookies",
+    "personalization",
+    "accessibility",
   ];
-  const [signingOut, setSigningOut] = useState(false);
-
-  async function signOutFromSettings(): Promise<void> {
-    setSigningOut(true);
-    try {
-      const { error: signOutError } = await supabase.auth.signOut();
-      if (signOutError) {
-        console.error("Could not sign out.", signOutError);
-        showToast({
-          title: "Could not sign out",
-          message: signOutError.message,
-          variant: "error",
-        });
-        return;
-      }
-      navigate("/", { replace: true });
-    } catch (caughtError) {
-      console.error("Could not sign out.", caughtError);
-      showToast({
-        title: "Could not sign out",
-        message:
-          caughtError instanceof Error
-            ? caughtError.message
-            : "Could not sign out. Try again.",
-        variant: "error",
-      });
-    } finally {
-      setSigningOut(false);
-    }
-  }
-
   if (!validSections.includes(activeSection)) {
+    return <Navigate replace to="/settings/profile" />;
+  }
+  if (activeSection === "danger") {
     return <Navigate replace to="/settings/profile" />;
   }
 
@@ -74,54 +61,39 @@ export default function Settings(): ReactElement {
       {({ user, profile, setUser, setProfile }) => (
         <main className="settings-page page-width">
           <div className="settings-layout">
-            <aside className="settings-sidebar">
-              <nav aria-label="Account settings" className="settings-nav">
-                <p className="settings-nav-heading">GENERAL</p>
-                <NavLink end to="/settings/profile">
-                  <SettingsMenuIcon name="profile" />
-                  <span>Profile &amp; account</span>
-                </NavLink>
-                <NavLink to="/settings/billing">
-                  <SettingsMenuIcon name="billing" />
-                  <span>Billing &amp; plans</span>
-                </NavLink>
-                <NavLink to="/settings/appearance">
-                  <SettingsMenuIcon name="appearance" />
-                  <span>Appearance</span>
-                </NavLink>
-                <p className="settings-nav-heading settings-nav-heading--secondary">ACCOUNT</p>
-                <NavLink className="settings-nav-link--danger" to="/settings/danger">
-                  <SettingsMenuIcon name="danger" />
-                  <span>Danger zone</span>
-                </NavLink>
-                <p className="settings-nav-heading settings-nav-heading--secondary">
-                  SESSION
-                </p>
-                <PrimaryCTA
-                  arrow={false}
-                  className="settings-nav-action settings-nav-action--danger"
-                  disabled={signingOut}
-                  onClick={() => void signOutFromSettings()}
-                  variant="ghost"
-                >
-                  <SettingsMenuIcon name="signout" />
-                  <span>{signingOut ? "Signing out..." : "Sign out"}</span>
-                </PrimaryCTA>
-              </nav>
-            </aside>
+            <SettingsSidebar />
             <section className="settings-content">
-              {activeSection === "profile" && (
+              {(activeSection === "profile" || activeSection === "login" || activeSection === "multi-factor") && (
                 <ProfileSettings
+                  key={activeSection}
+                  onDeleted={() => navigate(AUTH_PATHS.signup, { replace: true })}
                   onProfileChange={setProfile}
                   onUserChange={setUser}
                   profile={profile}
+                  section={activeSection}
                   user={user}
                 />
               )}
               {activeSection === "billing" && <BillingSettings />}
-              {activeSection === "appearance" && <AppearanceSettings />}
-              {activeSection === "danger" && (
-                <DangerSettings onDeleted={() => navigate(AUTH_PATHS.signup)} />
+              {activeSection === "ai-features" && (
+                <div className="settings-section">
+                  <section className="settings-panel">
+                    <div className="settings-panel-heading">
+                      <h3>AI features</h3>
+                      <p>AI feature settings are not available yet.</p>
+                    </div>
+                  </section>
+                </div>
+              )}
+              {(activeSection === "appearance" || activeSection === "accessibility") && (
+                <AppearanceSettings section={activeSection} />
+              )}
+              {activeSection === "sessions" && <SessionSettings />}
+              {activeSection === "cookies" && (
+                <PrivacyPreferenceSettings kind="cookies" profile={profile} onProfileChange={setProfile} />
+              )}
+              {activeSection === "personalization" && (
+                <PrivacyPreferenceSettings kind="personalization" profile={profile} onProfileChange={setProfile} />
               )}
             </section>
           </div>
@@ -130,7 +102,6 @@ export default function Settings(): ReactElement {
     </RequireAuth>
   );
 }
-
 // ---- Profile & account ----
 
 function getIdentityLinkError(message: string): string {
@@ -145,12 +116,17 @@ function ProfileSettings({
   profile,
   onProfileChange,
   onUserChange,
+  onDeleted,
+  section,
 }: {
   user: User;
   profile: Profile;
   onProfileChange: (profile: Profile) => void;
   onUserChange: (user: User) => void;
+  onDeleted: () => void;
+  section: "profile" | "login" | "multi-factor";
 }): ReactElement {
+  const navigate = useNavigate();
   const [displayName, setDisplayName] = useState(profile.display_name ?? "");
   const [newEmail, setNewEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -168,12 +144,17 @@ function ProfileSettings({
   const [totpFactors, setTotpFactors] = useState<
     Array<{ id: string; friendly_name?: string | null }>
   >([]);
+  const [factorsLoaded, setFactorsLoaded] = useState(false);
+  const [factorLoadError, setFactorLoadError] = useState("");
   const [pendingFactor, setPendingFactor] = useState<{
     id: string;
     qrCode: string;
     secret: string;
   } | null>(null);
   const [verificationCode, setVerificationCode] = useState("");
+  const [mfaDialogOpen, setMfaDialogOpen] = useState(false);
+  const [mfaStep, setMfaStep] = useState<"setup" | "verify">("setup");
+  const mfaDialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     const dialog = credentialDialogRef.current;
@@ -183,11 +164,23 @@ function ProfileSettings({
   }, [credentialDialog]);
 
   useEffect(() => {
+    const dialog = mfaDialogRef.current;
+    if (!dialog) return;
+    if (mfaDialogOpen && !dialog.open) dialog.showModal();
+    else if (!mfaDialogOpen && dialog.open) dialog.close();
+  }, [mfaDialogOpen]);
+
+  useEffect(() => {
     let active = true;
+    if (section !== "multi-factor") return;
+    setFactorsLoaded(false);
+    setFactorLoadError("");
     void supabase.auth.mfa.listFactors().then(({ data, error: factorError }) => {
       if (!active) return;
       if (factorError) {
         setError(factorError.message);
+        setFactorLoadError(factorError.message);
+        setFactorsLoaded(true);
         return;
       }
       setTotpFactors(
@@ -195,11 +188,12 @@ function ProfileSettings({
           .filter((factor) => factor.status === "verified")
           .map(({ id, friendly_name }) => ({ id, friendly_name })),
       );
+      setFactorsLoaded(true);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [section]);
 
   async function updateDisplayName(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -237,54 +231,6 @@ function ProfileSettings({
     setMessage("");
     setDisplayName(profile.display_name ?? "");
     setCredentialDialog("name");
-  }
-
-  async function uploadAvatar(event: ChangeEvent<HTMLInputElement>): Promise<void> {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    const allowedTypes: Record<string, string> = {
-      "image/jpeg": "jpg",
-      "image/png": "png",
-      "image/webp": "webp",
-    };
-    if (!(file.type in allowedTypes)) {
-      setError("Choose a JPG, PNG, or WebP image.");
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setError("The image must be 2 MB or smaller.");
-      return;
-    }
-
-    setBusy("avatar");
-    setError("");
-    setMessage("");
-    const path = `${user.id}/avatar.${allowedTypes[file.type]}`;
-    const { error: uploadError } = await supabase.storage
-      .from("avatars")
-      .upload(path, file, { upsert: true, contentType: file.type });
-    if (uploadError) {
-      setBusy("");
-      setError(uploadError.message);
-      return;
-    }
-    const { data: publicUrl } = supabase.storage.from("avatars").getPublicUrl(path);
-    const avatarUrl = `${publicUrl.publicUrl}?v=${Date.now()}`;
-    const { data, error: updateError } = await supabase
-      .from("profiles")
-      .update({ avatar_url: avatarUrl, updated_at: new Date().toISOString() })
-      .eq("id", user.id)
-      .select("*")
-      .single();
-    setBusy("");
-    if (updateError) {
-      setError(`The upload completed, but the profile could not be updated: ${updateError.message}`);
-      return;
-    }
-    onProfileChange(data);
-    notifyProfileUpdated();
-    setMessage("Your profile photo has been updated.");
   }
 
   async function requireRecentMfa(): Promise<boolean> {
@@ -392,7 +338,7 @@ function ProfileSettings({
     try {
       const { error: linkError } = await supabase.auth.linkIdentity({
         provider,
-        options: { redirectTo: `${window.location.origin}/settings/profile` },
+        options: { redirectTo: `${window.location.origin}/settings/login` },
       });
       if (linkError) setError(getIdentityLinkError(linkError.message));
     } catch (caughtError) {
@@ -445,20 +391,24 @@ function ProfileSettings({
     setBusy("mfa");
     setError("");
     setMessage("");
-    const { data, error: enrollError } = await supabase.auth.mfa.enroll({
-      factorType: "totp",
-      friendlyName: "SoloKit authenticator",
-    });
-    setBusy("");
-    if (enrollError) {
-      setError(enrollError.message);
-      return;
+    setMfaStep("setup");
+    setMfaDialogOpen(true);
+    try {
+      const { data, error: enrollError } = await supabase.auth.mfa.enroll({
+        factorType: "totp",
+        friendlyName: "SoloKit authenticator",
+      });
+      if (enrollError) throw enrollError;
+      setPendingFactor({
+        id: data.id,
+        qrCode: data.totp.qr_code,
+        secret: data.totp.secret,
+      });
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Could not start setup. Try again.");
+    } finally {
+      setBusy("");
     }
-    setPendingFactor({
-      id: data.id,
-      qrCode: data.totp.qr_code,
-      secret: data.totp.secret,
-    });
   }
 
   async function verifyTwoFactor(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -466,30 +416,29 @@ function ProfileSettings({
     if (!pendingFactor) return;
     setBusy("verify-mfa");
     setError("");
-    const { data: challenge, error: challengeError } =
-      await supabase.auth.mfa.challenge({ factorId: pendingFactor.id });
-    if (challengeError) {
+    try {
+      const { data: challenge, error: challengeError } =
+        await supabase.auth.mfa.challenge({ factorId: pendingFactor.id });
+      if (challengeError) throw challengeError;
+      const { error: verifyError } = await supabase.auth.mfa.verify({
+        factorId: pendingFactor.id,
+        challengeId: challenge.id,
+        code: verificationCode.trim(),
+      });
+      if (verifyError) throw verifyError;
+      setTotpFactors((factors) => [
+        ...factors,
+        { id: pendingFactor.id, friendly_name: "SoloKit authenticator" },
+      ]);
+      setPendingFactor(null);
+      setVerificationCode("");
+      setMfaDialogOpen(false);
+      setMessage("Two-factor authentication is enabled.");
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Could not verify the code. Try again.");
+    } finally {
       setBusy("");
-      setError(challengeError.message);
-      return;
     }
-    const { error: verifyError } = await supabase.auth.mfa.verify({
-      factorId: pendingFactor.id,
-      challengeId: challenge.id,
-      code: verificationCode.trim(),
-    });
-    setBusy("");
-    if (verifyError) {
-      setError(verifyError.message);
-      return;
-    }
-    setTotpFactors((factors) => [
-      ...factors,
-      { id: pendingFactor.id, friendly_name: "SoloKit authenticator" },
-    ]);
-    setPendingFactor(null);
-    setVerificationCode("");
-    setMessage("Two-factor authentication is enabled.");
   }
 
   async function removeTwoFactor(factorId: string): Promise<void> {
@@ -508,37 +457,47 @@ function ProfileSettings({
     setMessage("Two-factor authentication has been removed.");
   }
 
-  const avatarUrl = profile.avatar_url;
+  async function cancelTwoFactorSetup(): Promise<void> {
+    if (busy) return;
+    if (!pendingFactor) {
+      setMfaDialogOpen(false);
+      setError("");
+      return;
+    }
+    setBusy("cancel-mfa");
+    setError("");
+    try {
+      const { error: unenrollError } = await supabase.auth.mfa.unenroll({ factorId: pendingFactor.id });
+      if (unenrollError) throw unenrollError;
+      setPendingFactor(null);
+      setVerificationCode("");
+      setMfaDialogOpen(false);
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Could not cancel setup. Try again.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function signOut(): Promise<void> {
+    setBusy("sign-out");
+    setError("");
+    setMessage("");
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
+      if (signOutError) throw signOutError;
+      navigate("/", { replace: true });
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Could not sign out. Try again.");
+    } finally {
+      setBusy("");
+    }
+  }
 
   return (
     <div className="settings-section">
-      <StatusMessage error={credentialDialog ? "" : error} message={message} />
-      <section className="settings-panel">
-        <div className="settings-panel-heading">
-          <h3>Profile photo</h3>
-          <p>JPG, PNG, or WebP. Maximum file size: 2 MB.</p>
-        </div>
-        <div className="avatar-row">
-          {avatarUrl ? (
-            <img className="profile-avatar" src={avatarUrl} alt="Your profile" />
-          ) : (
-            <span aria-hidden="true" className="profile-avatar profile-avatar--empty">
-              {(displayName || user.email || "?").slice(0, 1).toUpperCase()}
-            </span>
-          )}
-          <label className="primary-cta primary-cta--secondary settings-button settings-file-button">
-            {busy === "avatar" ? "Uploading..." : "Upload photo"}
-            <input
-              accept="image/jpeg,image/png,image/webp"
-              disabled={Boolean(busy)}
-              onChange={(event) => void uploadAvatar(event)}
-              type="file"
-            />
-          </label>
-        </div>
-      </section>
-
-      <section className="settings-panel settings-account-summary">
+      <StatusMessage error={credentialDialog || mfaDialogOpen ? "" : error} message={message} />
+      {section === "profile" && <section className="settings-panel settings-account-summary">
         <div className="settings-panel-heading">
           <h3>Account details</h3>
           <p>View and update your account information.</p>
@@ -601,6 +560,30 @@ function ProfileSettings({
         </div>
         <div className="settings-account-row">
           <div className="settings-account-row-copy">
+            <span>Sign out</span>
+            <strong>End your signed-in session on this device.</strong>
+          </div>
+          <PrimaryCTA
+            arrow={false}
+            className="settings-button"
+            disabled={Boolean(busy)}
+            onClick={() => void signOut()}
+            variant="secondary"
+          >
+            {busy === "sign-out" ? "Signing out..." : "Sign out"}
+          </PrimaryCTA>
+        </div>
+      </section>}
+      {section === "profile" && (
+        <DeleteAccount email={user.email ?? ""} onDeleted={onDeleted} />
+      )}
+      {section === "login" && <section className="settings-panel settings-account-summary">
+        <div className="settings-panel-heading">
+          <h3>Login</h3>
+          <p>Manage how you sign in.</p>
+        </div>
+        <div className="settings-account-row">
+          <div className="settings-account-row-copy">
             <span>Password</span>
             <strong>Update the password you use to sign in.</strong>
           </div>
@@ -620,7 +603,7 @@ function ProfileSettings({
             Reset password
           </PrimaryCTA>
         </div>
-      </section>
+      </section>}
 
       <dialog
         aria-labelledby="credential-dialog-title"
@@ -651,14 +634,14 @@ function ProfileSettings({
                     ? "Change email address"
                     : "Reset password"}
               </h2>
-              <button
+              {credentialDialog === "name" && <button
                 aria-label="Close dialog"
                 className="settings-dialog-close"
                 onClick={() => credentialDialogRef.current?.close()}
                 type="button"
               >
                 ×
-              </button>
+              </button>}
             </div>
             <StatusMessage error={credentialDialog ? error : ""} />
             {credentialDialog === "name" ? (
@@ -673,6 +656,7 @@ function ProfileSettings({
                     autoFocus
                     maxLength={MAX_DISPLAY_NAME_LENGTH}
                     onChange={(event) => setDisplayName(event.target.value)}
+                    placeholder=" "
                     required
                     value={displayName}
                   />
@@ -710,6 +694,7 @@ function ProfileSettings({
                     autoComplete="email"
                     autoFocus
                     onChange={(event) => setNewEmail(event.target.value)}
+                    placeholder=" "
                     required
                     type="email"
                     value={newEmail}
@@ -744,6 +729,7 @@ function ProfileSettings({
                     autoFocus
                     minLength={6}
                     onChange={(event) => setNewPassword(event.target.value)}
+                    placeholder=" "
                     required
                     type="password"
                     value={newPassword}
@@ -756,6 +742,7 @@ function ProfileSettings({
                     autoComplete="new-password"
                     minLength={6}
                     onChange={(event) => setPasswordConfirm(event.target.value)}
+                    placeholder=" "
                     required
                     type="password"
                     value={passwordConfirm}
@@ -782,27 +769,36 @@ function ProfileSettings({
         )}
       </dialog>
 
-      <section className="settings-panel">
+      {section === "multi-factor" && <section className="settings-panel settings-account-summary">
         <div className="settings-panel-heading">
-          <h3>Passkeys</h3>
-          <p>Use your device or password manager to log in without a password.</p>
+          <h3>Authenticator app</h3>
         </div>
-        <PrimaryCTA
-          arrow={false}
-          className="settings-button"
-          disabled={Boolean(busy)}
-          onClick={() => void addPasskey()}
-          variant="secondary"
-        >
-          {busy === "passkey" ? "Adding passkey..." : "Add passkey"}
-        </PrimaryCTA>
-      </section>
-
-      <section className="settings-panel">
-        <div className="settings-panel-heading">
-          <h3>Two-factor authentication</h3>
-          <p>Use an authenticator app for an extra sign-in check.</p>
-        </div>
+        {!factorsLoaded ? (
+          <div aria-busy="true" aria-label="Loading authenticator settings" className="account-skeleton-factor-row">
+            <div className="account-skeleton-row-copy">
+              <span className="account-skeleton account-skeleton-line--short" />
+              <span className="account-skeleton account-skeleton-line--medium" />
+            </div>
+            <span className="account-skeleton account-skeleton-control account-skeleton-control--small" />
+          </div>
+        ) : (
+          <div className="settings-account-row">
+            <div className="settings-account-row-copy">
+              <span>Enable 2FA on sign-in</span>
+              <strong>{factorLoadError ? "Unavailable" : totpFactors.length ? "Enabled" : "Not enabled"}</strong>
+            </div>
+            <PrimaryCTA
+              arrow={false}
+              className="settings-button"
+              disabled={Boolean(factorLoadError) || Boolean(busy) || totpFactors.length > 0}
+              onClick={() => void beginTwoFactorSetup()}
+              variant="secondary"
+            >
+              {busy === "mfa" ? "Setting up..." : "Set up 2FA"}
+            </PrimaryCTA>
+          </div>
+        )}
+        {totpFactors.length > 1 && <p className="settings-footnote">Remove authenticators individually to turn verification off.</p>}
         {totpFactors.map((factor) => (
           <div className="settings-connection" key={factor.id}>
             <span><strong>{factor.friendly_name || "Authenticator app"}</strong><small>Active</small></span>
@@ -817,40 +813,109 @@ function ProfileSettings({
             </PrimaryCTA>
           </div>
         ))}
-        {pendingFactor ? (
+      </section>}
+
+      {section === "multi-factor" && <dialog
+        aria-labelledby="mfa-dialog-title"
+        className="settings-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          void cancelTwoFactorSetup();
+        }}
+        onClick={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          if (event.target === event.currentTarget &&
+            (event.clientX < bounds.left || event.clientX > bounds.right ||
+              event.clientY < bounds.top || event.clientY > bounds.bottom)) {
+            void cancelTwoFactorSetup();
+          }
+        }}
+        ref={mfaDialogRef}
+      >
+        <div className="settings-dialog-heading">
+          <h2 id="mfa-dialog-title">Set up an authenticator</h2>
+        </div>
+        {error && <p className="settings-dialog-error" role="alert">{error}</p>}
+        {!pendingFactor ? (
+          <>
+            <p className="settings-dialog-description">
+              {busy === "mfa" ? "Preparing your setup code..." : "Cancel and try again."}
+            </p>
+            <div className="settings-dialog-actions">
+              <PrimaryCTA arrow={false} className="settings-button" disabled={Boolean(busy)} onClick={() => void cancelTwoFactorSetup()} variant="ghost">
+                Cancel
+              </PrimaryCTA>
+            </div>
+          </>
+        ) : mfaStep === "setup" ? (
+          <div className="settings-form mfa-setup">
+            <p className="settings-dialog-description">Step 1 of 2: Scan this QR code with your authenticator app, or enter the setup key manually.</p>
+            <img alt="QR code for your authenticator app" src={pendingFactor.qrCode} />
+            <span className="mfa-key-label">Setup key</span>
+            <KeyReveal label="setup key" value={pendingFactor.secret} />
+            <div className="settings-dialog-actions">
+              <PrimaryCTA arrow={false} className="settings-button" disabled={Boolean(busy)} onClick={() => void cancelTwoFactorSetup()} variant="ghost">
+                {busy === "cancel-mfa" ? "Cancelling..." : "Cancel"}
+              </PrimaryCTA>
+              <PrimaryCTA arrow={false} className="settings-button" disabled={Boolean(busy)} onClick={() => { setError(""); setMfaStep("verify"); }} variant="primary">
+                I've set it up
+              </PrimaryCTA>
+            </div>
+          </div>
+        ) : (
           <form className="settings-form mfa-setup" onSubmit={(event) => void verifyTwoFactor(event)}>
-            <img alt="Scan this code with your authenticator app" src={pendingFactor.qrCode} />
-            <p>Or enter this setup key manually: <code>{pendingFactor.secret}</code></p>
+            <p className="settings-dialog-description">Step 2 of 2: Enter the code shown in your authenticator app to finish setup.</p>
             <label className="settings-field">
-              <span>6-digit verification code</span>
+              <span>Verification code</span>
               <input
                 autoComplete="one-time-code"
+                autoFocus
                 inputMode="numeric"
                 maxLength={8}
                 onChange={(event) => setVerificationCode(event.target.value.replace(/\s/g, ""))}
                 pattern="[0-9]{6,8}"
+                placeholder=" "
                 required
                 value={verificationCode}
               />
             </label>
-            <PrimaryCTA arrow={false} className="settings-button" disabled={Boolean(busy)} type="submit" variant="primary">
-              {busy === "verify-mfa" ? "Verifying..." : "Verify and enable"}
-            </PrimaryCTA>
+            <div className="settings-dialog-actions">
+              <PrimaryCTA arrow={false} className="settings-button" disabled={Boolean(busy)} onClick={() => void cancelTwoFactorSetup()} variant="ghost">
+                {busy === "cancel-mfa" ? "Cancelling..." : "Cancel"}
+              </PrimaryCTA>
+              <PrimaryCTA arrow={false} className="settings-button" disabled={Boolean(busy)} onClick={() => { setError(""); setMfaStep("setup"); }} variant="ghost">
+                Back
+              </PrimaryCTA>
+              <PrimaryCTA arrow={false} className="settings-button" disabled={Boolean(busy)} type="submit" variant="primary">
+                {busy === "verify-mfa" ? "Verifying..." : "Verify and enable"}
+              </PrimaryCTA>
+            </div>
           </form>
-        ) : totpFactors.length === 0 ? (
+        )}
+      </dialog>}
+
+      {section === "multi-factor" && <section className="settings-panel settings-account-summary">
+        <div className="settings-panel-heading">
+          <h3>Passkeys</h3>
+        </div>
+        <div className="settings-account-row">
+          <div className="settings-account-row-copy">
+            <span>Passkeys</span>
+            <strong>Sign in with your device or password manager.</strong>
+          </div>
           <PrimaryCTA
             arrow={false}
             className="settings-button"
             disabled={Boolean(busy)}
-            onClick={() => void beginTwoFactorSetup()}
+            onClick={() => void addPasskey()}
             variant="secondary"
           >
-            {busy === "mfa" ? "Preparing..." : "Set up authenticator"}
+            {busy === "passkey" ? "Adding passkey..." : "Add passkey"}
           </PrimaryCTA>
-        ) : null}
-      </section>
+        </div>
+      </section>}
 
-      <section className="settings-panel">
+      {section === "login" && <section className="settings-panel">
         <div className="settings-panel-heading">
           <h3>Connected accounts</h3>
           <p>Connect an identity provider for faster sign-in.</p>
@@ -892,7 +957,7 @@ function ProfileSettings({
             </div>
           );
         })}
-      </section>
+      </section>}
     </div>
   );
 }
@@ -929,26 +994,93 @@ function BillingSettings(): ReactElement {
   );
 }
 
+function PrivacyPreferenceSettings({
+  kind,
+  profile,
+  onProfileChange,
+}: {
+  kind: "cookies" | "personalization";
+  profile: Profile;
+  onProfileChange: (profile: Profile) => void;
+}): ReactElement {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const key = kind === "cookies" ? "analytics_cookies_allowed" : "personalization_enabled";
+  const value = profile[key];
+  const available = typeof value === "boolean";
+
+  async function savePreference(enabled: boolean): Promise<void> {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const { data, error: updateError } = await supabase
+        .from("profiles")
+        .update(kind === "cookies"
+          ? { analytics_cookies_allowed: enabled }
+          : { personalization_enabled: enabled })
+        .eq("id", profile.id)
+        .select("*")
+        .single();
+      if (updateError) throw updateError;
+      onProfileChange(data);
+      setMessage("Your preference has been saved.");
+    } catch (caughtError) {
+      setError(caughtError instanceof Error ? caughtError.message : "Could not save your preference. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const isCookies = kind === "cookies";
+  return (
+    <div className="settings-section">
+      <StatusMessage error={error} message={message} />
+      <section className="settings-panel">
+        <div className="settings-toggle-panel">
+          <div className="settings-panel-heading">
+            <h3>{isCookies ? "Optional analytics cookies" : "Help improve SoloKit"}</h3>
+            <p>
+              {isCookies
+                ? "Save your choice for future optional analytics cookies. SoloKit does not currently use them; essential storage remains in use."
+                : "Allow your data to be used to improve SoloKit when analytics is added. No analytics is currently connected."}
+            </p>
+          </div>
+          <Switch
+            ariaLabel={isCookies ? "Allow optional analytics cookies" : "Allow data use to improve SoloKit"}
+            checked={value === true}
+            disabled={busy || !available}
+            onChange={(enabled) => void savePreference(enabled)}
+          />
+        </div>
+        {!available && <p className="settings-footnote" role="status">This preference is unavailable until the database update is applied.</p>}
+        {isCookies && <Link className="subtle-link" to="/cookies">Read the cookie policy</Link>}
+      </section>
+    </div>
+  );
+}
+
 // ---- Appearance ----
 
 type AppearancePreferences = {
   theme: "light" | "dark" | "system";
-  density: "normal" | "compact" | "simple";
-  textScale: "normal" | "large";
-  aiEnabled: boolean;
+  density: "normal" | "compact" | "comfortable" | "simple";
+  textSize: number;
+  underlineLinks: boolean;
+  strongFocus: boolean;
 };
 const appearanceDefaults: AppearancePreferences = {
   theme: "system",
   density: "normal",
-  textScale: "normal",
-  aiEnabled: true,
+  textSize: 100,
+  underlineLinks: false,
+  strongFocus: false,
 };
 
 function getAppearanceSettings(): AppearancePreferences {
   try {
     const density = window.localStorage.getItem("solokit-density");
-    const textScale = window.localStorage.getItem("solokit-text-scale");
-    const aiEnabled = window.localStorage.getItem("solokit-ai-enabled");
     const savedTheme = window.localStorage.getItem("solokit-theme");
     return {
       theme:
@@ -956,9 +1088,10 @@ function getAppearanceSettings(): AppearancePreferences {
           ? savedTheme
           : "system",
       density:
-        density === "compact" || density === "simple" ? density : "normal",
-      textScale: textScale === "large" ? "large" : "normal",
-      aiEnabled: aiEnabled !== "false",
+        density === "compact" || density === "comfortable" || density === "simple" ? density : "normal",
+      textSize: readTextSize(),
+      underlineLinks: window.localStorage.getItem("solokit-underline-links") === "true",
+      strongFocus: window.localStorage.getItem("solokit-strong-focus") === "true",
     };
   } catch (error) {
     console.warn("Could not read appearance preferences.", error);
@@ -966,7 +1099,7 @@ function getAppearanceSettings(): AppearancePreferences {
   }
 }
 
-function AppearanceSettings(): ReactElement {
+function AppearanceSettings({ section }: { section: "appearance" | "accessibility" }): ReactElement {
   const [settings, setSettings] = useState(getAppearanceSettings);
   const [error, setError] = useState("");
 
@@ -979,15 +1112,19 @@ function AppearanceSettings(): ReactElement {
         : settings.theme;
     document.documentElement.dataset.theme = resolvedTheme;
     document.documentElement.dataset.density = settings.density;
-    document.documentElement.dataset.textScale = settings.textScale;
+    document.documentElement.style.fontSize = `${settings.textSize}%`;
+    document.documentElement.style.setProperty("--text-scale-factor", String(settings.textSize / 100));
+    document.documentElement.dataset.underlineLinks = String(settings.underlineLinks);
+    document.documentElement.dataset.strongFocus = String(settings.strongFocus);
     window.dispatchEvent(
       new CustomEvent("solokit-theme-change", { detail: settings.theme }),
     );
     try {
       window.localStorage.setItem("solokit-theme", settings.theme);
       window.localStorage.setItem("solokit-density", settings.density);
-      window.localStorage.setItem("solokit-text-scale", settings.textScale);
-      window.localStorage.setItem("solokit-ai-enabled", String(settings.aiEnabled));
+      window.localStorage.setItem("solokit-text-size", String(settings.textSize));
+      window.localStorage.setItem("solokit-underline-links", String(settings.underlineLinks));
+      window.localStorage.setItem("solokit-strong-focus", String(settings.strongFocus));
     } catch (caughtError) {
       setError(
         caughtError instanceof Error
@@ -1030,228 +1167,80 @@ function AppearanceSettings(): ReactElement {
   return (
     <div className="settings-section">
       <StatusMessage error={error} />
-      <section className="settings-panel">
+      {section === "accessibility" && <section className="settings-panel settings-toggle-panel">
+        <div className="settings-panel-heading">
+          <h3>Underline links</h3>
+          <p>Make links easier to distinguish from surrounding text.</p>
+        </div>
+        <Switch
+          ariaLabel="Underline links"
+          checked={settings.underlineLinks}
+          onChange={(enabled) => update("underlineLinks", enabled)}
+        />
+      </section>}
+      {section === "accessibility" && <section className="settings-panel settings-toggle-panel">
+        <div className="settings-panel-heading">
+          <h3>Stronger focus indicators</h3>
+          <p>Show a more prominent outline when navigating with a keyboard.</p>
+        </div>
+        <Switch
+          ariaLabel="Use stronger focus indicators"
+          checked={settings.strongFocus}
+          onChange={(enabled) => update("strongFocus", enabled)}
+        />
+      </section>}
+      {section === "appearance" && <section className="settings-panel">
         <fieldset className="settings-choice-group settings-preference-row">
           <legend>Color theme</legend>
           <p>Choose a palette or follow your device setting.</p>
           <div className="settings-choice-row">
-            {(["light", "dark", "system"] as const).map((theme) => (
-              <label className="settings-choice" key={theme}>
-                <input
-                  checked={settings.theme === theme}
-                  name="theme"
-                  onChange={() => update("theme", theme)}
-                  type="radio"
-                  value={theme}
-                />
-                <span>
-                  {theme === "light"
-                    ? "Light"
-                    : theme === "dark"
-                      ? "Dark"
-                      : "System"}
-                </span>
-              </label>
-            ))}
+            <Segment
+              name="theme"
+              onChange={(theme) => update("theme", theme)}
+              options={[
+                { value: "light", label: "Light" },
+                { value: "dark", label: "Dark" },
+                { value: "system", label: "System" },
+              ]}
+              value={settings.theme}
+            />
           </div>
         </fieldset>
-      </section>
-      <section className="settings-panel">
+      </section>}
+      {section === "appearance" && <section className="settings-panel">
         <fieldset className="settings-choice-group settings-preference-row">
           <legend>Interface density</legend>
-          <p>Set the amount of space and detail in the interface.</p>
+          <p>Set the spacing of settings panels on this device.</p>
           <div className="settings-choice-row">
-            {([
-              ["normal", "Normal", "Comfortable spacing"],
-              ["compact", "Compact", "More content per screen"],
-              ["simple", "Simple", "Fewer decorative details"],
-            ] as const).map(([density, label, description]) => (
-              <label className="settings-choice settings-choice--card" key={density}>
-                <input
-                  checked={settings.density === density}
-                  name="density"
-                  onChange={() => update("density", density)}
-                  type="radio"
-                  value={density}
-                />
-                <span><strong>{label}</strong><small>{description}</small></span>
-              </label>
-            ))}
+            <Segment
+              name="density"
+              onChange={(density) => update("density", density)}
+              options={[
+                { value: "comfortable", label: "Comfort" },
+                { value: "normal", label: "Standard" },
+                { value: "compact", label: "Compact" },
+                ...(settings.density === "simple" ? [{ value: "simple" as const, label: "Simple" }] : []),
+              ]}
+              value={settings.density}
+            />
           </div>
         </fieldset>
-      </section>
-      <section className="settings-panel">
-        <fieldset className="settings-choice-group settings-preference-row">
-          <legend>Text size</legend>
-          <p>Scale text for easier reading.</p>
-          <div className="settings-choice-row">
-            {([
-              ["normal", "Standard"],
-              ["large", "Larger"],
-            ] as const).map(([textScale, label]) => (
-              <label className="settings-choice" key={textScale}>
-                <input
-                  checked={settings.textScale === textScale}
-                  name="text-scale"
-                  onChange={() => update("textScale", textScale)}
-                  type="radio"
-                  value={textScale}
-                />
-                <span>{label}</span>
-              </label>
-            ))}
+      </section>}
+      {section === "appearance" && <section className="settings-panel">
+        <div className="settings-text-size">
+          <div className="settings-panel-heading">
+            <h3>Text size</h3>
+            <p>Drag left or right and release to apply, or enter a size. 1.0 is the default; choose from {(MIN_TEXT_SIZE / 100).toFixed(1)} to {(MAX_TEXT_SIZE / 100).toFixed(1)}.</p>
           </div>
-        </fieldset>
-      </section>
-      <section className="settings-panel settings-toggle-panel">
-        <div className="settings-panel-heading">
-          <h3>AI features</h3>
-          <p>Remember whether AI tools should be available on this device.</p>
-        </div>
-        <Switch
-          ariaLabel="Enable AI features"
-          checked={settings.aiEnabled}
-          onChange={(enabled) => update("aiEnabled", enabled)}
-        />
-      </section>
-    </div>
-  );
-}
-
-// ---- Danger zone ----
-
-function DangerSettings({
-  onDeleted,
-}: {
-  onDeleted: () => void;
-}): ReactElement {
-  const [confirmation, setConfirmation] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  async function deleteAccount(): Promise<void> {
-    if (confirmation !== "DELETE") return;
-    setBusy(true);
-    setError("");
-    const { error: deleteError } = await supabase.functions.invoke("delete-account");
-    if (deleteError) {
-      setBusy(false);
-      let detail = deleteError.message;
-      if (deleteError.context instanceof Response) {
-        try {
-          const responseBody: unknown = await deleteError.context.clone().json();
-          if (
-            typeof responseBody === "object" &&
-            responseBody !== null &&
-            "error" in responseBody &&
-            typeof responseBody.error === "string"
-          ) {
-            detail = responseBody.error;
-          }
-        } catch {
-          detail = deleteError.message;
-        }
-      }
-      setError(
-        `Account deletion did not complete successfully: ${detail} Some associated data may already have been removed. Retry or contact support if this continues.`,
-      );
-      return;
-    }
-    const { error: signOutError } = await supabase.auth.signOut({ scope: "local" });
-    if (signOutError) {
-      setBusy(false);
-      setError(`Account deleted, but this device could not sign out: ${signOutError.message}`);
-      return;
-    }
-    onDeleted();
-  }
-
-  return (
-    <div className="settings-section">
-      <StatusMessage error={error} />
-      <section className="settings-panel danger-panel">
-        <div className="settings-panel-heading">
-          <h3>Delete account</h3>
-          <p>
-            This permanently removes your SoloKit account and profile photo.
-            This action cannot be undone.
-          </p>
-        </div>
-        <label className="settings-field">
-          <span>Type DELETE to confirm</span>
-          <input
-            autoComplete="off"
-            onChange={(event) => setConfirmation(event.target.value)}
-            value={confirmation}
+          <Scrub
+            max={MAX_TEXT_SIZE / 100}
+            min={MIN_TEXT_SIZE / 100}
+            onChange={(textSize) => update("textSize", Math.round(textSize * 100))}
+            step={TEXT_SIZE_STEP / 100}
+            value={settings.textSize / 100}
           />
-        </label>
-        <PrimaryCTA
-          arrow={false}
-          className="settings-button"
-          disabled={busy || confirmation !== "DELETE"}
-          onClick={() => void deleteAccount()}
-          variant="danger"
-        >
-          {busy ? "Deleting account..." : "Delete my account"}
-        </PrimaryCTA>
-      </section>
+        </div>
+      </section>}
     </div>
-  );
-}
-
-// ---- Sidebar icons ----
-
-function SettingsMenuIcon({
-  name,
-}: {
-  name: "profile" | "billing" | "appearance" | "danger" | "signout";
-}): ReactElement {
-  const paths: Record<typeof name, ReactElement> = {
-    profile: (
-      <>
-        <circle cx="12" cy="8" r="3.3" />
-        <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
-      </>
-    ),
-    billing: (
-      <>
-        <rect height="14" rx="2" width="18" x="3" y="5" />
-        <path d="M3 10h18m-14 5h4" />
-      </>
-    ),
-    appearance: (
-      <>
-        <path d="m14.5 6.5 3 3M5 19l4-1L19.5 7.5a2.12 2.12 0 0 0-3-3L6 15l-1 4Z" />
-        <path d="M5 19c-1.5.5-2 2-2 2s2.5.5 3-2" />
-      </>
-    ),
-    danger: (
-      <>
-        <path d="m12 3 9 16H3L12 3Z" />
-        <path d="M12 9v4m0 3h.01" />
-      </>
-    ),
-    signout: (
-      <>
-        <path d="M10 17l5-5-5-5m5 5H3" />
-        <path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7" />
-      </>
-    ),
-  };
-
-  return (
-    <svg
-      aria-hidden="true"
-      fill="none"
-      height="18"
-      stroke="currentColor"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      strokeWidth="1.6"
-      viewBox="0 0 24 24"
-      width="18"
-    >
-      {paths[name]}
-    </svg>
   );
 }

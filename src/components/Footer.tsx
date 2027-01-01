@@ -64,13 +64,7 @@ export function Footer(): ReactElement {
             >
               GitHub
             </a>
-            <a
-              href="https://github.com/snork1023/solokit/issues"
-              rel="noreferrer"
-              target="_blank"
-            >
-              Contact
-            </a>
+            <Link to="/contact">Contact</Link>
           </div>
         </nav>
       </div>

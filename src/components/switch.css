@@ -88,6 +88,6 @@
 .squish-switch__label {
   color: var(--text);
   cursor: pointer;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.4;
 }

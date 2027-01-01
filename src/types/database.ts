@@ -5,7 +5,8 @@ export type Database = {
         Row: {
           id: string;
           display_name: string | null;
-          avatar_url: string | null;
+          personalization_enabled: boolean;
+          analytics_cookies_allowed: boolean;
           account_setup_completed: boolean;
           onboarding_completed: boolean;
           terms_version: string | null;
@@ -16,13 +17,13 @@ export type Database = {
         Insert: {
           id: string;
           display_name?: string | null;
-          avatar_url?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Update: {
           display_name?: string | null;
-          avatar_url?: string | null;
+          personalization_enabled?: boolean;
+          analytics_cookies_allowed?: boolean;
           updated_at?: string;
         };
         Relationships: [];
@@ -72,7 +73,22 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      list_account_sessions: {
+        Args: Record<string, never>;
+        Returns: Array<{
+          id: string;
+          created_at: string;
+          refreshed_at: string | null;
+          user_agent: string | null;
+          is_current: boolean;
+        }>;
+      };
+      revoke_account_session: {
+        Args: { target_session_id: string };
+        Returns: boolean;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

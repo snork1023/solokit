@@ -43,7 +43,6 @@ export default function SiteDock(): ReactElement {
   const [isScrolled, setIsScrolled] = useState(false);
   const [signedInUser, setSignedInUser] = useState<User | null>(null);
   const [accountDisplayName, setAccountDisplayName] = useState("");
-  const [accountAvatarUrl, setAccountAvatarUrl] = useState("");
   const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const accountMenuItemsRef = useRef<HTMLDivElement>(null);
@@ -66,11 +65,8 @@ export default function SiteDock(): ReactElement {
   useEffect(() => {
     try {
       const density = window.localStorage.getItem("solokit-density");
-      const textScale = window.localStorage.getItem("solokit-text-scale");
       document.documentElement.dataset.density =
-        density === "compact" || density === "simple" ? density : "normal";
-      document.documentElement.dataset.textScale =
-        textScale === "large" ? "large" : "normal";
+        density === "compact" || density === "comfortable" || density === "simple" ? density : "normal";
     } catch (error) {
       console.warn("Could not apply saved display preferences.", error);
     }
@@ -86,13 +82,12 @@ export default function SiteDock(): ReactElement {
           setSignedInUser(user);
           if (!user) {
             setAccountDisplayName("");
-            setAccountAvatarUrl("");
             setIsAccountMenuOpen(false);
             return;
           }
           void supabase
             .from("profiles")
-            .select("display_name, avatar_url")
+            .select("display_name")
             .eq("id", user.id)
             .maybeSingle()
             .then(({ data, error }) => {
@@ -102,7 +97,6 @@ export default function SiteDock(): ReactElement {
                 return;
               }
               setAccountDisplayName(data?.display_name ?? "");
-              setAccountAvatarUrl(data?.avatar_url ?? "");
             });
         };
         const {
@@ -138,12 +132,11 @@ export default function SiteDock(): ReactElement {
           if (!data.user) return;
           const { data: profile, error: profileError } = await supabase
             .from("profiles")
-            .select("display_name, avatar_url")
+            .select("display_name")
             .eq("id", data.user.id)
             .maybeSingle();
           if (profileError) throw profileError;
           setAccountDisplayName(profile?.display_name ?? "");
-          setAccountAvatarUrl(profile?.avatar_url ?? "");
         })
         .catch((error: unknown) =>
           console.warn("Could not refresh the account display name.", error),
@@ -357,18 +350,13 @@ export default function SiteDock(): ReactElement {
       : "") ||
     signedInUser?.email ||
     "Your account";
-  const accountAvatar =
-    accountAvatarUrl ||
-    (typeof signedInUser?.user_metadata.avatar_url === "string"
-      ? signedInUser.user_metadata.avatar_url
-      : "");
   const accountPlan =
     signedInUser?.app_metadata.is_pro === true ? "Pro" : "Free";
 
   return (
     <header className={`site-header${isScrolled ? " is-scrolled" : ""}`}>
       <div className="header-inner">
-        <div style={{ display: "flex", alignItems: "center", gap: "0px" }}>
+        <div className="header-navigation">
           <Link aria-label="SoloKit home" className="wordmark" to="/">
             <span className="wordmark-content">
               <img alt="" aria-hidden="true" className="wordmark-logo" src="/logo.svg" />
@@ -446,13 +434,9 @@ export default function SiteDock(): ReactElement {
                 }}
                 type="button"
               >
-                {accountAvatar ? (
-                  <img alt="" src={accountAvatar} />
-                ) : (
-                  <span aria-hidden="true" className="account-menu-avatar">
-                    {accountName.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
+                <span aria-hidden="true" className="account-menu-initial">
+                  {accountName.slice(0, 1).toUpperCase()}
+                </span>
               </button>
               <div
                 aria-hidden={!isAccountMenuOpen}
@@ -462,13 +446,9 @@ export default function SiteDock(): ReactElement {
                 inert={!isAccountMenuOpen}
               >
                 <div className="account-menu-identity">
-                  {accountAvatar ? (
-                    <img alt="" className="account-menu-identity-avatar" src={accountAvatar} />
-                  ) : (
-                    <span aria-hidden="true" className="account-menu-identity-avatar account-menu-avatar">
-                      {accountName.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
+                  <span aria-hidden="true" className="account-menu-identity-initial account-menu-initial">
+                    {accountName.slice(0, 1).toUpperCase()}
+                  </span>
                   <span className="account-menu-profile">
                     <strong>{accountName}</strong>
                     <span>{signedInUser.email}</span>

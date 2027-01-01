@@ -115,17 +115,18 @@ export function Login({ passwordStep = false }: { passwordStep?: boolean }): Rea
       </div>
       <form className="settings-form" onSubmit={(event) => void submit(event)}>
         <div className="settings-field">
-          <label htmlFor="account-login-email">Email address</label>
           <div className="account-input-wrap">
             <input
               autoComplete="email"
               id="account-login-email"
               onChange={(event) => setEmail(event.target.value)}
+              placeholder=" "
               readOnly={passwordStep}
               required
               type="email"
               value={email}
             />
+            <label htmlFor="account-login-email">Email address</label>
             {passwordStep && (
               <PrimaryCTA
                 aria-label="Edit email address"

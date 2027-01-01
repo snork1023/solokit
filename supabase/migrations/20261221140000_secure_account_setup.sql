@@ -3,7 +3,7 @@ alter table public.profiles add column if not exists terms_accepted_at timestamp
 
 revoke update (account_setup_completed) on public.profiles from public, anon, authenticated;
 
-grant update (display_name, avatar_url, updated_at) on public.profiles to authenticated;
+grant update (display_name, updated_at) on public.profiles to authenticated;
 grant select, update on public.profiles to service_role;
 
 create or replace function public.complete_account_setup(target_user_id uuid, accepted_terms_version text)
@@ -88,42 +88,3 @@ $$;
 
 revoke all on function public.record_onboarding_decision(uuid, boolean, text) from public, anon, authenticated;
 grant execute on function public.record_onboarding_decision(uuid, boolean, text) to service_role;
-
-update storage.buckets
-set file_size_limit = 2097152,
-    allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp']
-where id = 'avatars';
-
-drop policy if exists "avatars_user_insert" on storage.objects;
-create policy "avatars_user_insert"
-  on storage.objects
-  for insert
-  to authenticated
-  with check (
-    bucket_id = 'avatars'
-    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
-  );
-
-drop policy if exists "avatars_user_update" on storage.objects;
-create policy "avatars_user_update"
-  on storage.objects
-  for update
-  to authenticated
-  using (
-    bucket_id = 'avatars'
-    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
-  )
-  with check (
-    bucket_id = 'avatars'
-    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
-  );
-
-drop policy if exists "avatars_user_delete" on storage.objects;
-create policy "avatars_user_delete"
-  on storage.objects
-  for delete
-  to authenticated
-  using (
-    bucket_id = 'avatars'
-    and name ~ ('^' || (select auth.uid()::text) || '/avatar[.](jpg|png|webp)$')
-  );

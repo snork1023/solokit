@@ -1,7 +1,18 @@
 import type { ReactElement, ReactNode } from "react";
 import { Link } from "react-router-dom";
 
-type SettingsSection = "profile" | "billing" | "appearance" | "danger";
+type SettingsSection =
+  | "profile"
+  | "ai-features"
+  | "billing"
+  | "login"
+  | "multi-factor"
+  | "sessions"
+  | "cookies"
+  | "personalization"
+  | "accessibility"
+  | "appearance"
+  | "danger";
 
 type AccountLoadingSkeletonProps = {
   label?: string;
@@ -40,31 +51,31 @@ function SkeletonRow(): ReactElement {
 }
 
 function SettingsSkeleton({ section, label }: { section: SettingsSection; label: string }): ReactElement {
+  const navGroups = [2, 3, 1, 2, 2, 1];
   return (
     <main aria-busy="true" aria-live="polite" className="settings-page page-width">
       <span className="sr-only">{label}</span>
       <div aria-hidden="true" className="settings-layout">
         <aside className="settings-sidebar">
-          <div className="settings-nav account-skeleton-settings-nav">
-            <SkeletonLine className="settings-nav-heading account-skeleton-line--short" />
-            {Array.from({ length: 3 }, (_, index) => <SkeletonLine className="account-skeleton-nav" key={index} />)}
-            <SkeletonLine className="settings-nav-heading settings-nav-heading--secondary account-skeleton-line--short" />
-            <SkeletonLine className="account-skeleton-nav" />
-            <SkeletonLine className="settings-nav-heading settings-nav-heading--secondary account-skeleton-line--short" />
-            <SkeletonLine className="account-skeleton-nav" />
+          <div className="settings-sidebar-card">
+            <div className="settings-nav account-skeleton-settings-nav">
+              <div className="settings-nav-list">
+                {navGroups.map((count, group) => (
+                  <div className="settings-nav-group" key={group}>
+                    <SkeletonLine className="settings-nav-heading account-skeleton-line--short" />
+                    {Array.from({ length: count }, (_, index) => (
+                      <SkeletonLine className="account-skeleton-nav" key={index} />
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </aside>
         <section className="settings-content">
           <div className="settings-section">
             {section === "profile" && (
               <>
-                <SkeletonPanel>
-                  <SkeletonHeading />
-                  <div className="avatar-row">
-                    <SkeletonLine className="account-skeleton-avatar" />
-                    <SkeletonLine className="account-skeleton-control account-skeleton-control--small" />
-                  </div>
-                </SkeletonPanel>
                 <SkeletonPanel>
                   <SkeletonHeading />
                   <SkeletonRow /><SkeletonRow /><SkeletonRow />
@@ -74,11 +85,59 @@ function SettingsSkeleton({ section, label }: { section: SettingsSection; label:
                 <SkeletonPanel><SkeletonHeading /><SkeletonRow /></SkeletonPanel>
               </>
             )}
+            {section === "login" && (
+              <>
+                <SkeletonPanel><SkeletonHeading /><SkeletonRow /></SkeletonPanel>
+                <SkeletonPanel>
+                  <SkeletonHeading />
+                  {[0, 1, 2].map((provider) => (
+                    <div className="account-skeleton-connection" key={provider}>
+                      <SkeletonLine className="account-skeleton-line--medium" />
+                      <SkeletonLine className="account-skeleton-control account-skeleton-control--small" />
+                    </div>
+                  ))}
+                </SkeletonPanel>
+              </>
+            )}
+            {section === "multi-factor" && (
+              <>
+                <SkeletonPanel>
+                  <SkeletonHeading />
+                  <SkeletonRow />
+                </SkeletonPanel>
+                <SkeletonPanel><SkeletonHeading /><SkeletonRow /></SkeletonPanel>
+              </>
+            )}
+            {section === "sessions" && (
+              <SkeletonPanel>
+                <SkeletonHeading />
+                <SkeletonLine className="account-skeleton-line--wide" />
+                <div className="account-skeleton-choice-row">
+                  <SkeletonLine className="account-skeleton-control account-skeleton-control--small" />
+                  <SkeletonLine className="account-skeleton-control account-skeleton-control--small" />
+                </div>
+              </SkeletonPanel>
+            )}
             {section === "billing" && (
               <>
                 <SkeletonPanel><SkeletonLine className="account-skeleton-line--eyebrow" /><SkeletonHeading /><SkeletonLine className="account-skeleton-control account-skeleton-control--small" /></SkeletonPanel>
                 <SkeletonPanel><SkeletonHeading /><SkeletonLine className="account-skeleton-control account-skeleton-control--small" /></SkeletonPanel>
               </>
+            )}
+            {(section === "cookies" || section === "personalization") && (
+              <SkeletonPanel>
+                <div className="account-skeleton-toggle-row">
+                  <SkeletonHeading />
+                  <SkeletonLine className="account-skeleton-control account-skeleton-toggle" />
+                </div>
+                <SkeletonLine className="account-skeleton-line--wide" />
+              </SkeletonPanel>
+            )}
+            {section === "ai-features" && (
+              <SkeletonPanel>
+                <SkeletonHeading />
+                <SkeletonLine className="account-skeleton-line--wide" />
+              </SkeletonPanel>
             )}
             {section === "appearance" && (
               <>
@@ -90,7 +149,26 @@ function SettingsSkeleton({ section, label }: { section: SettingsSection; label:
                     </div>
                   </SkeletonPanel>
                 ))}
-                <SkeletonPanel><div className="account-skeleton-toggle-row"><SkeletonHeading /><SkeletonLine className="account-skeleton-control account-skeleton-toggle" /></div></SkeletonPanel>
+                {section === "appearance" && (
+                  <SkeletonPanel>
+                    <div className="account-skeleton-toggle-row">
+                      <SkeletonHeading />
+                      <SkeletonLine className="account-skeleton-control account-skeleton-toggle" />
+                    </div>
+                  </SkeletonPanel>
+                )}
+              </>
+            )}
+            {section === "accessibility" && (
+              <>
+                {[0, 1].map((toggle) => (
+                  <SkeletonPanel key={toggle}>
+                    <div className="account-skeleton-toggle-row">
+                      <SkeletonHeading />
+                      <SkeletonLine className="account-skeleton-control account-skeleton-toggle" />
+                    </div>
+                  </SkeletonPanel>
+                ))}
               </>
             )}
             {section === "danger" && (

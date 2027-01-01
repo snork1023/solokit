@@ -12,7 +12,7 @@ import { PasswordInput, PasswordRequirements } from "./shared/PasswordFields";
 import { StatusMessage } from "./shared/StatusMessage";
 import { errorMessage, getPasswordError, showError } from "./shared/authActions";
 import { saveLastProvider, setPendingGithub } from "./shared/authStorage";
-import { hasEmailIdentity, loadOrCreateProfile, MAX_DISPLAY_NAME_LENGTH, notifyProfileUpdated } from "./shared/profile";
+import { getProfileDisplayName, loadOrCreateProfile, MAX_DISPLAY_NAME_LENGTH, notifyProfileUpdated } from "./shared/profile";
 
 // ---- Loads the profile and picks the step ----
 
@@ -27,7 +27,6 @@ export function Onboarding(): ReactElement {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const setupStep = profile?.account_setup_completed ? 2 : 1;
-  const needsPassword = Boolean(user && hasEmailIdentity(user));
 
   useEffect(() => {
     let active = true;
@@ -171,15 +170,13 @@ export function Onboarding(): ReactElement {
         </h1>
         <p className="account-intro">
           {setupStep === 1
-            ? needsPassword
-              ? "Create a password and accept the terms to continue."
-              : "Accept the terms to continue setting up your account."
+            ? "Create a password and accept the terms to continue."
             : "Choose a display name and confirm your age to finish setting up your account."}
         </p>
         {setupStep === 1 ? (
           <SecureAccountStep onComplete={setProfile} user={user} />
         ) : (
-          <ProfileStep initialName={profile.display_name ?? ""} onUnderage={() => handleUnderage(user.id)} />
+          <ProfileStep initialName={profile.display_name ?? getProfileDisplayName(user) ?? ""} onUnderage={() => handleUnderage(user.id)} />
         )}
       </section>
   );
@@ -199,17 +196,12 @@ function SecureAccountStep({
   const [password, setPassword] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
-  const needsPassword = hasEmailIdentity(user);
-
-  
-async function completeAccountSetup(
+  async function completeAccountSetup(
     event: FormEvent<HTMLFormElement>,
   ): Promise<void> {
     event.preventDefault();
 
-    const passwordValidationError = needsPassword
-      ? getPasswordError(password)
-      : null;
+    const passwordValidationError = getPasswordError(password);
 
     if (passwordValidationError) {
       showError(passwordValidationError);
@@ -226,16 +218,9 @@ async function completeAccountSetup(
     let currentStep = "Preparing account setup";
 
     try {
-      // 1. Update password if required
-      if (needsPassword) {
-        currentStep = "Updating password";
-
-        const { error: passwordError } = await supabase.auth.updateUser({
-          password,
-        });
-
-        if (passwordError) throw passwordError;
-      }
+      currentStep = "Updating password";
+      const { error: passwordError } = await supabase.auth.updateUser({ password });
+      if (passwordError) throw passwordError;
 
       // 2. Get the latest authenticated session
       currentStep = "Getting authenticated session";
@@ -297,20 +282,18 @@ async function completeAccountSetup(
 
   return (
     <form className="settings-form" onSubmit={(event) => void completeAccountSetup(event)}>
-      {needsPassword && (
-        <PasswordInput
-          autoComplete="new-password"
-          describedBy="onboarding-password-requirements"
-          disabled={busy}
-          id="onboarding-password"
-          label="Password"
-          minLength={6}
-          onChange={setPassword}
-          value={password}
-        >
-          <PasswordRequirements id="onboarding-password-requirements" password={password} />
-        </PasswordInput>
-      )}
+      <PasswordInput
+        autoComplete="new-password"
+        describedBy="onboarding-password-requirements"
+        disabled={busy}
+        id="onboarding-password"
+        label="Password"
+        minLength={6}
+        onChange={setPassword}
+        value={password}
+      >
+        <PasswordRequirements id="onboarding-password-requirements" password={password} />
+      </PasswordInput>
 
       <TermsCheckbox
         termsAccepted={termsAccepted}
@@ -413,6 +396,7 @@ function ProfileStep({
           autoFocus
           maxLength={MAX_DISPLAY_NAME_LENGTH}
           onChange={(event) => setDisplayName(event.target.value)}
+          placeholder=" "
           required
           value={displayName}
         />

@@ -4,12 +4,17 @@ import type { Profile } from "../../../types/database";
 
 export const MAX_DISPLAY_NAME_LENGTH = 20;
 
-export function hasEmailIdentity(user: User): boolean {
-  return (
-    user.app_metadata.provider === "email" ||
-    user.app_metadata.providers?.includes("email") === true ||
-    user.identities?.some((identity) => identity.provider === "email") === true
-  );
+export function getProfileDisplayName(user: User): string | null {
+  for (const candidate of [
+    user.user_metadata.display_name,
+    user.user_metadata.full_name,
+    user.user_metadata.name,
+    user.user_metadata.user_name,
+  ]) {
+    const name = typeof candidate === "string" ? candidate.trim() : "";
+    if (name && name.length <= MAX_DISPLAY_NAME_LENGTH) return name;
+  }
+  return null;
 }
 
 export async function loadOrCreateProfile(user: User): Promise<Profile> {
@@ -21,22 +26,12 @@ export async function loadOrCreateProfile(user: User): Promise<Profile> {
   if (loadError) throw loadError;
   if (existingProfile) return existingProfile;
 
-  const metadataName =
-    user.user_metadata.display_name ?? user.user_metadata.full_name ?? null;
-  const normalizedMetadataName = typeof metadataName === "string" ? metadataName.trim() : "";
-  const displayName = normalizedMetadataName && normalizedMetadataName.length <= MAX_DISPLAY_NAME_LENGTH
-    ? normalizedMetadataName
-    : null;
-  const avatarUrl =
-    typeof user.user_metadata.avatar_url === "string"
-      ? user.user_metadata.avatar_url
-      : null;
+  const displayName = getProfileDisplayName(user);
   const { data: createdProfile, error: createError } = await supabase
     .from("profiles")
     .insert({
       id: user.id,
       display_name: displayName,
-      avatar_url: avatarUrl,
     })
     .select("*")
     .single();

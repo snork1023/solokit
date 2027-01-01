@@ -1,0 +1,28 @@
+.hold-button {
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.hold-button-fill {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 38%);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 150ms ease-out;
+}
+
+.hold-button-text {
+  position: relative;
+}
+
+/* The fill is progress feedback, so it keeps its timing when motion is reduced. */
+.hold-button.is-holding .hold-button-fill {
+  transform: scaleX(1);
+  transition: transform 2s linear;
+  transition-duration: 2s !important;
+}

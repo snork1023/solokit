@@ -13,6 +13,7 @@ const staticRoutes: string[] = [
   "/terms",
   "/cookies",
   "/security",
+  "/contact",
 ];
 const dynamicRoutes: string[] = [];
 

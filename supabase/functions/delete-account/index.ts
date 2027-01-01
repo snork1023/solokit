@@ -48,6 +48,38 @@ Deno.serve(async (request: Request) => {
     return respond(request, 403, { error: "Verify your authenticator app before deleting your account." });
   }
 
+  let payload: unknown;
+  try {
+    const body = await request.text();
+    if (body.length > 16384) return respond(request, 413, { error: "Request is too large." });
+    payload = JSON.parse(body);
+  } catch {
+    return respond(request, 400, { error: "Enter the 6-digit code from your email." });
+  }
+  if (
+    typeof payload !== "object" || payload === null || Array.isArray(payload) ||
+    !("code" in payload) || typeof payload.code !== "string" || !/^\d{6}$/.test(payload.code)
+  ) {
+    return respond(request, 400, { error: "Enter the 6-digit code from your email." });
+  }
+
+  if (!userData.user.email) {
+    return respond(request, 409, { error: "Add an email address before deleting your account." });
+  }
+  // The address comes from the session, never from the request body.
+  const { data: verified, error: codeError } = await authClient.auth.verifyOtp({
+    email: userData.user.email,
+    token: payload.code,
+    type: "email",
+  });
+  if (codeError || verified.user?.id !== userData.user.id) {
+    if (codeError?.status === 429) return respond(request, 429, { error: "Too many attempts. Try again later." });
+    if (codeError && (codeError.status === 0 || (codeError.status ?? 0) >= 500 || codeError.name === "AuthRetryableFetchError")) {
+      return respond(request, 503, { error: "Account verification is temporarily unavailable. Try again." });
+    }
+    return respond(request, 401, { error: "That code is incorrect or has expired.", code: "invalid_code" });
+  }
+
   const avatarPaths: string[] = [];
   for (let offset = 0; ; offset += 1000) {
     const { data: avatarFiles, error: listError } = await adminClient.storage
@@ -80,6 +112,9 @@ Deno.serve(async (request: Request) => {
   );
   if (deleteError) {
     console.error("Could not delete the authenticated account.", deleteError);
+    // Do not leave behind the session that verifying the code created.
+    const { error: signOutError } = await authClient.auth.signOut({ scope: "local" });
+    if (signOutError) console.error("Could not end the verification session.", signOutError);
     return respond(request, 500, { error: "Your account could not be deleted. Try again later." });
   }
 
