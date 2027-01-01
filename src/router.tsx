@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useRef,
   type ReactElement,
 } from "react";
 import {
@@ -15,6 +16,7 @@ import {
 } from "react-router-dom";
 import AccountLoadingSkeleton from "./components/AccountLoadingSkeleton";
 import ContactLoadingSkeleton from "./components/ContactLoadingSkeleton";
+import IntroLoader from "./components/IntroLoader";
 import PrimaryCTA from "./components/PrimaryCTA";
 import SiteDock from "./components/SiteDock";
 import ToastHost from "./components/toast";
@@ -305,6 +307,7 @@ function SiteLayout({ children }: { children: ReactElement }): ReactElement {
 
   return (
     <>
+      {!isAccountPage && <IntroLoader />}
       {!isAccountPage && <SiteDock />}
       {children}
       <ToastHost />
@@ -313,141 +316,83 @@ function SiteLayout({ children }: { children: ReactElement }): ReactElement {
 }
 
 function HomePage(): ReactElement {
+  const heroRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const hero = heroRef.current;
+    if (!hero) return;
+
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame: number | null = null;
+
+    function updateSunrise(): void {
+      frame = null;
+      if (!hero) return;
+      const bounds = hero.getBoundingClientRect();
+      const progress = reducedMotion.matches
+        ? 0
+        : Math.min(Math.max(-bounds.top / bounds.height, 0), 1);
+      hero.style.setProperty("--hero-scroll", String(progress));
+    }
+
+    function scheduleUpdate(): void {
+      if (frame === null) frame = window.requestAnimationFrame(updateSunrise);
+    }
+
+    scheduleUpdate();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate);
+    reducedMotion.addEventListener("change", scheduleUpdate);
+    return () => {
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+      reducedMotion.removeEventListener("change", scheduleUpdate);
+      if (frame !== null) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+
   return (
     <main>
-      <section className="hero page-width">
-        <div className="hero-copy">
-          <p className="eyebrow">YOUR TOOLKIT FOR BUILDING ON THE WEB</p>
-          <h1>
-            From idea to
-            <span> something real.</span>
-          </h1>
-          <p className="hero-description">
-            Make the leap from a working idea to a product you’re proud to
-            share. Find clear guides, useful components, and prompts that help
-            you build with confidence.
-          </p>
-          <div className="hero-actions">
-            <PrimaryCTA size="large" to="/docs">
-              Explore the guides
-            </PrimaryCTA>
-            <PrimaryCTA arrow={false} size="large" to="/components" variant="secondary">
-              Browse components
-            </PrimaryCTA>
-          </div>
-          <div className="hero-proof">
-            <span className="proof-expression" aria-hidden="true">
-              &gt;_
-            </span>
-            <span>Made for curious builders, at every experience level.</span>
-          </div>
+      <section className="hero" ref={heroRef}>
+        <div aria-hidden="true" className="hero-sunrise">
+          <div className="hero-sunrise-light" />
         </div>
-
-        <div className="hero-toolkit">
-          <div className="hero-toolkit-header">
-            <span>THE SOLOKIT TOOLKIT</span>
-            <span aria-hidden="true">&gt;_</span>
-          </div>
-          <div className="hero-toolkit-intro">
-            <p className="eyebrow">A LITTLE HELP, RIGHT WHEN YOU NEED IT</p>
-            <h2>Build the whole picture.</h2>
-            <p>Start wherever you are. There’s a next step for every idea.</p>
-          </div>
-          <div className="hero-toolkit-list">
-            <Link to="/docs">
-              <span className="hero-toolkit-number">01</span>
-              <span><strong>Learn the why</strong><small>Practical guides, in plain language</small></span>
-              <span aria-hidden="true">↗</span>
-            </Link>
-            <Link to="/components">
-              <span className="hero-toolkit-number">02</span>
-              <span><strong>Build the pieces</strong><small>Components ready to make your own</small></span>
-              <span aria-hidden="true">↗</span>
-            </Link>
-            <Link to="/promptlab">
-              <span className="hero-toolkit-number">03</span>
-              <span><strong>Shape your idea</strong><small>Prompts and tools for a clear direction</small></span>
-              <span aria-hidden="true">↗</span>
-            </Link>
-          </div>
+        <h1>
+          <span className="hero-line">Build a better app,</span>{" "}
+          <span className="hero-line hero-line--accent">from idea to launch.</span>
+        </h1>
+        <p className="hero-description">
+          SoloKit brings together guides, components, and prompts to help you
+          design, build, and ship your next project.
+        </p>
+        <div className="hero-actions">
+          <PrimaryCTA arrow={false} size="large" to="/components" variant="secondary">
+            Components
+          </PrimaryCTA>
+          <PrimaryCTA size="large" to="/docs">
+            Explore the guides
+          </PrimaryCTA>
         </div>
       </section>
 
-      <section aria-label="What SoloKit offers" className="intro-strip page-width">
-        <div>
-          <span className="strip-number">14</span>
-          <span>clear guide categories</span>
-        </div>
-        <div>
-          <span className="strip-number">5</span>
-          <span>starter components</span>
-        </div>
-        <div>
-          <span className="strip-number">1</span>
-          <span>hands-on brand kit</span>
-        </div>
-      </section>
-
-      <section className="section-block page-width" id="components">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">A useful place to start</p>
-            <h2>From first sketch to shipped product.</h2>
-          </div>
-          <Link className="subtle-link" to="/docs">
-            Browse all guides <span aria-hidden="true">→</span>
+      <section aria-labelledby="explore-heading" className="home-explore page-width">
+        <h2 className="sr-only" id="explore-heading">Explore SoloKit</h2>
+        {[
+          ["Guides", "Design, security, and deploying explained in plain language.", "/docs"],
+          ["Components", "Interface building blocks you can copy and make your own.", "/components"],
+          ["PromptLab", "Prompts and a brand kit builder for your AI tools.", "/promptlab"],
+        ].map(([title, text, path]) => (
+          <Link className="explore-row" key={path} to={path}>
+            <span className="explore-title">{title}</span>
+            <span className="explore-text">{text}</span>
+            <span aria-hidden="true" className="explore-arrow">↗</span>
           </Link>
-        </div>
-        <div className="feature-grid">
-          <Link className="feature-card" to="/components">
-            <span className="card-icon" aria-hidden="true">
-              [ ]
-            </span>
-            <span className="card-label">01 / BUILD</span>
-            <h3>Components that do the job.</h3>
-            <p>
-              Start with practical interface patterns made to be adapted,
-              understood, and used with a keyboard.
-            </p>
-            <span className="card-link">
-              Explore components <span aria-hidden="true">↗</span>
-            </span>
-          </Link>
-          <Link className="feature-card" id="promptlab" to="/promptlab">
-            <span className="card-icon" aria-hidden="true">
-              ✳
-            </span>
-            <span className="card-label">02 / SHAPE</span>
-            <h3>Find a visual direction.</h3>
-            <p>
-              Turn colors, type, and voice into a brand kit your product can
-              follow consistently.
-            </p>
-            <span className="card-link">
-              Explore brand kits <span aria-hidden="true">↗</span>
-            </span>
-          </Link>
-          <Link className="feature-card" to="/docs/markdown-context-and-rules/overview">
-            <span className="card-icon" aria-hidden="true">
-              &gt;_
-            </span>
-            <span className="card-label">03 / THINK</span>
-            <h3>Make AI work with you.</h3>
-            <p>
-              Give your coding tools useful context, clear rules, and a
-              well-defined next step.
-            </p>
-            <span className="card-link">
-              Explore the guides <span aria-hidden="true">↗</span>
-            </span>
-          </Link>
-        </div>
+        ))}
       </section>
 
       <section aria-labelledby="pricing-heading" className="section-block page-width pricing-section" id="pricing">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">Start for free</p>
             <h2 id="pricing-heading">Useful tools, with room to grow.</h2>
           </div>
           <Link className="subtle-link" to="/docs/monetization-billing-and-webhooks/overview">
@@ -488,7 +433,6 @@ function HomePage(): ReactElement {
           &gt;_
         </div>
         <div>
-          <p className="eyebrow">Good work starts with good foundations</p>
           <h2 id="docs-heading">A little more clarity. A lot less cargo cult.</h2>
           <p>
             Skip the buzzwords. Get plain-language explanations, real examples,
